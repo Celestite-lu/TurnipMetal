@@ -3,7 +3,7 @@
 """Build the Metal shader compiler plug-in, libMetalCompiler.dylib, in the build container.
 
 It holds this repository's compiler/, the parts of LLVM that read bitcode, and the Turnip that metal_backend.py built for
-the compiler. /build/metal-compiler/llvm has the unpacked archives of pins/metal-compiler.lock.toml by their names.
+the compiler. /build/compiler/llvm has the unpacked archives of pins/metal-compiler.lock.toml by their names.
 """
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -12,8 +12,8 @@ import shlex
 import shutil
 import subprocess
 
-ROOT = Path('/build/metal-compiler')
-TURNIP = Path('/build/metal-backend/compiler')
+ROOT = Path('/build/compiler')
+TURNIP = Path('/build/backend/compiler')
 SOURCES = Path(__file__).resolve().parents[1] / 'compiler'
 LLVM = Path('/usr/lib/llvm-21/bin')
 LINKER = '/opt/apple-toolchain/bin/aarch64-apple-darwin-ld'

@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+"""Build TurnipMetal.bundle for macOS on x86_64 Linux, in a container with the toolchain of tools/Dockerfile.
+
+OUTPUT/TurnipMetal.bundle is the signed driver, OUTPUT/TurnipMetal.json says what it was built from. With --programs OUTPUT/programs has
+what tests and times it on a device. The rest of OUTPUT is what the next build starts from: it repeats only what a change touches. INPUTS has
+the macOS SDK and keeps what is downloaded."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import shutil
+import subprocess
+import sys
+import tomllib
+import urllib.request
+
+REPO = Path(__file__).resolve().parents[1]
+LLVM = tomllib.loads((REPO / 'pins/metal-compiler.lock.toml').read_text())['llvm']
+
+
+def run(*args, **kwargs):
+    subprocess.run([str(a) for a in args], check=True, **kwargs)
+
+
+def output_of(*args):
+    return subprocess.check_output([str(a) for a in args], text=True).strip()
+
+
+def digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def download(url, sha256, inputs):
+    """The file URL names, from INPUTS or into it."""
+    file = inputs / url.rsplit('/', 1)[1]
+    if not file.is_file():
+        inputs.mkdir(parents=True, exist_ok=True)
+        partial = file.with_name(file.name + '.partial')
+        with urllib.request.urlopen(url, timeout=60) as stream, partial.open('wb') as output:
+            shutil.copyfileobj(stream, output)
+        partial.rename(file)
+    if digest(file) != sha256:
+        sys.exit(f'{file}: not the file of pins/metal-compiler.lock.toml; delete it')
+    return file
+
+
+def unpack_llvm(inputs, directory):
+    for name, sha256 in LLVM['sha256'].items():
+        archive, tree, stamp = download(LLVM['url'].format(name=name), sha256, inputs), directory / name, directory / (name + '.sha256')
+        if not stamp.is_file() or stamp.read_text() != sha256:
+            shutil.rmtree(tree, ignore_errors=True)
+            tree.mkdir(parents=True)
+            run('tar', '-xJf', archive, '-C', tree, '--strip-components=1')
+            stamp.write_text(sha256)
+
+
+def container_image():
+    """The image of tools/Dockerfile, whose tag is the recipe's digest."""
+    recipe = REPO / 'tools/Dockerfile'
+    tag = 'turnipmetal-build:' + digest(recipe)[:16]
+    if subprocess.run(['docker', 'image', 'inspect', tag], capture_output=True).returncode:
+        with recipe.open('rb') as stream:
+            run('docker', 'build', '--platform', 'linux/amd64', '-t', tag, '-', stdin=stream)
+    return tag
+
+
+def compile_bundle(output, inputs, sdk, image, jobs, programs):
+    """The stages, one after the other in the container. TOOLCHAIN names what their ninja trees were built with: ninja sees only times
+    and commands, and the files of another image or SDK are older than the objects."""
+    stages = ['tools/metal_backend.py', 'tools/metal_compiler.py',
+              'tools/metal_driver.py --vulkan /build/backend/mesa/include --backend /build/backend/driver/libadreno.a '
+              '--compiler /build/compiler/libMetalCompiler.dylib --output /build']
+    if programs:
+        stages.append('tools/metal_programs.py /build/programs')
+    cache = inputs / 'compile-cache'
+    for directory in (cache / 'ccache', output / 'tmp'):
+        directory.mkdir(parents=True, exist_ok=True)
+    environment = {
+        'HOME': '/build', 'TMPDIR': '/build/tmp', 'MACOS_SDK': '/macos-sdk', 'TOOLCHAIN': f'{image} {digest(sdk / "SDKSettings.json")}', 'JOBS': jobs,
+        'PYTHONDONTWRITEBYTECODE': 1, 'PYTHONHASHSEED': 1, 'ZERO_AR_DATE': 1, 'CCACHE_DIR': '/compile-cache/ccache', 'CCACHE_MAXSIZE': '8G',
+        'CCACHE_NOHASHDIR': 1, 'CCACHE_SLOPPINESS': 'include_file_ctime,include_file_mtime', 'CCACHE_COMPILERCHECK': 'content'}
+    run('docker', 'run', '--rm', '--network', 'none', '--platform', 'linux/amd64', '--memory', '14g', '--memory-swap', '20g', '--cpus', jobs,
+        '--user', f'{os.getuid()}:{os.getgid()}', '-v', f'{output}:/build', '-v', f'{REPO}:/project:ro', '-v', f'{sdk}:/macos-sdk:ro',
+        '-v', f'{cache}:/compile-cache', *(a for item in environment.items() for a in ('-e', '='.join(map(str, item)))), '-w', '/build',
+        image, 'sh', '-ec', '\n'.join('python3 /project/' + stage for stage in stages))
+
+
+def record(bundle, mesa, sdk, image):
+    """What the bundle was built from."""
+    commit = output_of('git', '-C', REPO, 'rev-parse', 'HEAD') + ('-dirty' if output_of('git', '-C', REPO, 'status', '--porcelain') else '')
+    return {
+        'turnipmetal': commit, 'mesa': mesa['commit'], 'llvm': LLVM['version'],
+        'chips': re.findall(r'\b0x44\w+', (REPO / 'shader_abi.h').read_text()),
+        'gpu_abi': int(re.search(r'GpuAbiVersion = (\d+)', (REPO / 'gpu_abi.h').read_text())[1]),
+        'sdk': digest(sdk / 'SDKSettings.json'), 'image': image,
+        'files': {str(file.relative_to(bundle)): digest(file) for file in sorted(bundle.rglob('*')) if file.is_file()}}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--output', type=Path, default=REPO / 'build', help='default: build')
+    parser.add_argument('--inputs', type=Path, default=REPO / 'inputs', help='the SDK, downloads and the compile cache (default: inputs)')
+    parser.add_argument('--sdk', type=Path, help='the macOS SDK of Xcode 26.1 (default: INPUTS/MacOSX26.1.sdk)')
+    parser.add_argument('--image', help='a container image with the tools of tools/Dockerfile (default: one built from it)')
+    parser.add_argument('--jobs', type=int, default=os.cpu_count())
+    parser.add_argument('--programs', action='store_true', help='also build metal-conformance, metal-bench and metal-rays')
+    args = parser.parse_args()
+    output, inputs = args.output.resolve(), args.inputs.resolve()
+    sdk = (args.sdk or inputs / 'MacOSX26.1.sdk').resolve()
+    if not (sdk / 'SDKSettings.json').is_file():
+        parser.error(f'{sdk} is no SDK; copy MacOSX26.1.sdk from Xcode there, or name it with --sdk')
+
+    backend = runpy.run_path(str(REPO / 'tools/metal_backend.py'))
+    (output / 'backend').mkdir(parents=True, exist_ok=True)
+    backend['fetch'](output / 'backend/store', inputs / 'git/mesa')
+    backend['prepare'](output / 'backend/store', output / 'backend/mesa')
+    unpack_llvm(inputs, output / 'compiler/llvm')
+    image = output_of('docker', 'image', 'inspect', '--format', '{{.Id}}', args.image or container_image())
+    compile_bundle(output, inputs, sdk, image, args.jobs, args.programs)
+    bundle = output / 'TurnipMetal.bundle'
+    (output / 'TurnipMetal.json').write_text(json.dumps(record(bundle, backend['PIN'], sdk, image), indent=2) + '\n')
+    print(bundle)
+
+
+if __name__ == '__main__':
+    main()

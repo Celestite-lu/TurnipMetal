@@ -21,7 +21,7 @@ import tomllib
 
 REPO = Path(__file__).resolve().parents[1]
 PIN = tomllib.loads((REPO / 'pins/mesa.lock.toml').read_text())['source']
-ROOT = Path('/build/metal-backend')
+ROOT = Path('/build/backend')
 LLVM = Path('/usr/lib/llvm-21/bin')
 LINKER = '/opt/apple-toolchain/bin/aarch64-apple-darwin-ld'
 OPTIONS = ('gallium-drivers= vulkan-drivers=freedreno platforms= glx=disabled egl=disabled gbm=disabled opengl=false gles1=disabled '
@@ -52,6 +52,16 @@ def mirror(sources, target):
             copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, copy)
             os.utime(copy)
+
+
+def fetch(store, local=None):
+    """STORE is a git repository with the pinned Mesa, taken from the repository LOCAL if that has it."""
+    if not store.is_dir():
+        run('git', 'init', '-q', store)
+    if subprocess.run(['git', '-C', store, 'cat-file', '-e', PIN['commit'] + '^{commit}'], stderr=subprocess.DEVNULL).returncode == 0:
+        return
+    if not local or not local.is_dir() or subprocess.run(['git', '-C', store, 'fetch', '-q', '--depth=1', local, PIN['commit']], stderr=subprocess.DEVNULL).returncode:
+        run('git', '-C', store, 'fetch', '-q', '--depth=1', PIN['url'], PIN['commit'])
 
 
 def prepare(store, tree):

@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# A patch keeps its context lines as they are.
+*.patch -whitespace

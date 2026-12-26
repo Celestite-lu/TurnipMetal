@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: BSD-2-Clause-Patent -->
 # TurnipMetal: design and implementation
 
-[中文](METAL.md)
+[中文](ARCHITECTURE.zh-CN.md)
 
 Everything macOS draws, and everything it computes on the GPU, goes through Metal. The tablet's GPU is a Qualcomm Adreno 830, for which Apple has no driver, so this project supplies that layer. Since 0.15.0 it is TurnipMetal, named after what it does: it implements Metal on Mesa's Turnip. Shaders are compiled from Metal's intermediate code straight to Adreno machine code, and the driver records draws and computations by calling Mesa's Turnip directly. The translation layer that used to sit in between is gone. Since 0.17.0 the same code also provides Metal 4, and PyTorch, MLX and llama.cpp run on the GPU.
 
-This page explains why it is designed as it is, how it works, how it differs from the other approaches in the community, and what we measured. For where the code is and how it is built, see [Architecture: graphics](ARCHITECTURE.en.md#graphics) and [Building](BUILD.en.md).
+This page explains why it is designed as it is, how it works, how it differs from the other approaches in the community, and what we measured. For how it is built and tested, see [Building](BUILDING.md) and [Testing](TESTING.md); for other devices, [Porting](PORTING.md). Version numbers on this page are those of [onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos), where TurnipMetal began and which has the hardware driver of the Adreno 830.
 
 ## Results
 
@@ -103,7 +103,7 @@ flowchart TB
 | Driver `driver/` | Metal's semantics: resources, encoders, read and write conflicts | registers, kernel calls, shader intermediate code | about 13,900 lines, about 1,600 of them for Metal 4 |
 | Back end `backend/` | turning what is to be drawn into Adreno commands | Metal's objects | about 2,900 lines |
 | Compiler `compiler/` | translating shaders | devices, processes, caches | about 6,600 lines |
-| Kernel `drivers/soc/gpu/` | Memory, timelines, order, power and frequency | Shaders, render passes | Memory, timelines and order (`Sm8750Gpu/core/`) about 3,200 lines; the rest is the hardware layer |
+| Kernel `kernel/` | Memory, timelines, order; power, frequency and recovery are the hardware driver's, below `kernel/GpuHardware.h` | Shaders, render passes | about 3,200 lines |
 
 Only three headers lie between the modules, about 930 lines together. Whoever changes a module has one or two headers beside it to read, and no other outside contract.
 
@@ -262,7 +262,7 @@ Each route has its strengths. An own command stream uses less CPU when recording
 - **Shaders**: of the 26,990 functions in the shader libraries on the system volume of macOS 27.3, 26,956 compile (99.87%). Every function that is refused says why;
 - **Compute frameworks**: MLX's own tests, one by one; 16 operations and a training run of PyTorch, with the same results as on the CPU;
 - **The system's compute libraries**: about 480 operations of MPSGraph, Metal Performance Shaders, Core Image, Vision and Core ML, each compared with a reference on the CPU and with the previous version;
-- **Host tests**: conflicts, the return of memory, the command streams the back end records and the kernel's scheduling each have tests that need no tablet; `tools/pr-check` runs them when a file they cover changes;
+- **Host tests**: conflicts, the return of memory, the command streams the back end records and the kernel's scheduling each have tests that need no tablet; `tools/test` runs them;
 - **The desktop**: scrolling, dragging, Mission Control, video playback, sleep and wake, and ten rounds of long running, checked for frame rates, memory growth, GPU errors and crash reports.
 
 ## Not supported

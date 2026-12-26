@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: BSD-2-Clause-Patent -->
 # TurnipMetal：设计与实现
 
-[English](METAL.en.md)
+[English](ARCHITECTURE.md)
 
 macOS 的画面和 GPU 计算都经过 Metal。平板的 GPU 是高通 Adreno 830，Apple 没有它的驱动，所以这一层由本项目提供。0.15.0 起它叫 TurnipMetal，名字取自做法：在 Mesa 的 Turnip 上实现 Metal。着色器从 Metal 的中间码直接编成 Adreno 机器码，绘制和计算由驱动直接调用 Mesa 的 Turnip 录制，原来夹在中间的转译层没有了。0.17.0 起，同一套代码也提供 Metal 4，GPU 计算能运行 PyTorch、MLX 和 llama.cpp。
 
-本页说明它为什么这样设计、怎样工作、和社区里其他做法有什么不同，以及实测结果。代码位置和构建方式见[架构：图形](ARCHITECTURE.md#图形)与[构建](BUILD.md)。
+本页说明它为什么这样设计、怎样工作、和社区里其他做法有什么不同，以及实测结果。构建和测试见[构建](BUILDING.zh-CN.md)与[测试](TESTING.zh-CN.md)，用到其他设备见[移植](PORTING.zh-CN.md)。本页的版本号是 [onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos) 的：TurnipMetal 从那里开始，Adreno 830 的硬件驱动也在那里。
 
 ## 结果
 
@@ -103,7 +103,7 @@ flowchart TB
 | 驱动 `driver/` | Metal 的语义：资源、编码器、读写冲突 | 寄存器、内核调用、着色器中间码 | 约 13,900 行，其中 Metal 4 约 1,600 行 |
 | 后端 `backend/` | 把要画的内容变成 Adreno 命令 | Metal 对象 | 约 2,900 行 |
 | 编译器 `compiler/` | 翻译着色器 | 设备、进程、缓存 | 约 6,600 行 |
-| 内核 `drivers/soc/gpu/` | 内存、时间线、先后、供电与调频 | 着色器、渲染通道 | 内存、时间线和先后（`Sm8750Gpu/core/`）约 3,200 行，其余是硬件层 |
+| 内核 `kernel/` | 内存、时间线、先后；供电、调频和恢复归硬件驱动，在 `kernel/GpuHardware.h` 之下 | 着色器、渲染通道 | 约 3,200 行 |
 
 模块之间只有三个头文件，合计约 930 行。改动某个模块时，需要读的外部约定就是它旁边的那一两个头文件。
 
@@ -262,7 +262,7 @@ Snapintosh 的 [SnapMetal](https://github.com/Snapintosh/SnapMetal) 介于后两
 - **着色器**：macOS 27.3 系统卷里着色器库的 26,990 个函数，编过 26,956 个（99.87%）。拒绝的函数都写明原因；
 - **计算框架**：MLX 自带的测试逐项运行；PyTorch 的 16 种运算和一次训练与 CPU 的结果一致；
 - **系统计算库**：MPSGraph、Metal Performance Shaders、Core Image、Vision 和 Core ML 的约 480 项运算，与 CPU 参考和上一版逐项比较；
-- **主机测试**：读写冲突、内存归还、后端录制的命令流和内核的调度各有不需要平板的测试，改动相关文件时由 `tools/pr-check` 运行；
+- **主机测试**：读写冲突、内存归还、后端录制的命令流和内核的调度各有不需要平板的测试，由 `tools/test` 运行；
 - **桌面**：滚动、拖动、调度中心、视频播放、睡眠唤醒和十轮长时间运行，检查帧率、内存增长、GPU 错误和崩溃报告。
 
 ## 目前不支持

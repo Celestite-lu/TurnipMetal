@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# The tests that need no device: tools/test runs them. "run" is a shell command run from the root of the repository with bash -e -o pipefail;
+# $OUT is a fresh empty directory. "paths" are the files a test is about, as prefixes. "needs" names environment variables it reads, which
+# tools/test sets, or skips the test when it cannot. C and C++ tests build with -Wall -Wextra -Werror, AddressSanitizer and
+# UndefinedBehaviorSanitizer.
+
+# The kernel core on the GPU of tests/kernel/fake. A hardware driver runs the same cases on its rings: docs/PORTING.md.
+[[test]]
+name = "kernel"
+paths = ["kernel/", "gpu_abi.h", "tests/kernel/"]
+run = '''
+mkdir -p "$OUT/host/IOKit" "$OUT/host/libkern/c++" "$OUT/obj"
+for h in IOKit/{IOTypes,IOReturn,IOLib,IOBufferMemoryDescriptor}.h libkern/c++/OSObject.h; do echo '#include "GpuHost.h"' > "$OUT/host/$h"; done
+flags="-O1 -DGPU_HOST_TEST -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -isystem $OUT/host -Itests/kernel/fake -Itests/kernel -Ikernel -Ikernel/ArmSmmu4K -I."
+for f in kernel/ArmSmmu4K/*.c; do cc -std=c11 $flags -c "$f" -o "$OUT/obj/$(basename "$f" .c).o"; done
+for f in kernel/Gpu{Device,Memory,Residency,Scheduler,Space,SurfaceCache}.cpp tests/kernel/HostSched.cpp; do
+  c++ -std=c++23 $flags -c "$f" -o "$OUT/obj/$(basename "$f" .cpp).o"
+done
+for t in gpu-device sparse-memory; do
+  c++ -std=c++23 $flags tests/kernel/$t.cpp "$OUT/obj/"*.o -pthread -o "$OUT/t"
+  ASAN_OPTIONS=detect_leaks=0 "$OUT/t"
+done
+'''
+
+[[test]]
+name = "page-tables"
+paths = ["kernel/ArmSmmu4K/", "tests/kernel/paged-boundaries.c"]
+run = '''
+cc -std=c11 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Ikernel/ArmSmmu4K tests/kernel/paged-boundaries.c kernel/ArmSmmu4K/ArmSmmu4KPaged.c -o "$OUT/t"
+"$OUT/t"
+'''
+
+# What the conformance program expects of a GPU, and how it runs its cases. Its shaders need clang.
+[[test]]
+name = "conformance"
+paths = ["tests/conformance/", "bench/"]
+run = '''
+c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/conformance/host/test_expect.cpp -o "$OUT/expect"
+"$OUT/expect"
+c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/conformance/host/test_runner.cpp tests/conformance/Runner.cpp -o "$OUT/runner"
+"$OUT/runner"
+if command -v clang++ >/dev/null 2>&1; then
+  PYTHONDONTWRITEBYTECODE=1 python3 tests/conformance/host/check_shaders.py clang++
+fi
+'''
+
+[[test]]
+name = "hazards"
+paths = ["driver/Hazards.h", "tests/hazards.cpp"]
+run = '''
+c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/hazards.cpp -o "$OUT/t"
+"$OUT/t"
+'''
+
+[[test]]
+name = "retirement"
+paths = ["driver/Retirement.h", "tests/retirement.cpp"]
+run = '''
+c++ -std=c++20 -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all tests/retirement.cpp -o "$OUT/t"
+"$OUT/t"
+'''
+
+[[test]]
+name = "notifications"
+paths = ["driver/Notifications.h", "tests/notifications.cpp"]
+run = '''
+c++ -std=c++20 -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all tests/notifications.cpp -o "$OUT/t"
+"$OUT/t"
+'''
+
+[[test]]
+name = "pipeline-variants"
+paths = ["driver/PipelineVariants.h", "tests/pipeline_variants.cpp"]
+run = '''
+c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/pipeline_variants.cpp -o "$OUT/t"
+"$OUT/t"
+'''
+
+[[test]]
+name = "driver-contract"
+paths = ["driver/", "tools/metal_driver.py", "tests/driver_contract.py", "tests/objc_images.py"]
+needs = ["MACOS_SHARED_CACHE", "METAL_DRIVER"]
+run = 'PYTHONDONTWRITEBYTECODE=1 python3 tests/driver_contract.py "$MACOS_SHARED_CACHE" "$METAL_DRIVER"'
+
+[[test]]
+name = "compiler"
+paths = ["compiler/", "shader_abi.h", "mesa/", "tests/compiler/"]
+needs = ["METAL_COMPILER_LAB"]
+run = 'PYTHONDONTWRITEBYTECODE=1 METAL_COMPILER_LAB="$METAL_COMPILER_LAB" python3 -m unittest discover -s tests/compiler'
+
+[[test]]
+name = "backend"
+paths = ["backend/", "mesa/", "shader_abi.h", "gpu_abi.h", "tests/backend/", "tools/metal_backend.py", "pins/mesa.lock.toml"]
+needs = ["METAL_MESA_SOURCE"]
+run = "python3 tests/backend/run.py"
+
+[[test]]
+name = "build-trees"
+paths = ["tools/metal_backend.py", "tools/metal_compiler.py", "tests/build_trees.py"]
+run = "PYTHONDONTWRITEBYTECODE=1 python3 tests/build_trees.py"

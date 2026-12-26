@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* Host double of GpuPlatform.h (GPU_HOST_TEST): the XNU wait-event and thread-call contract on std::thread, written for
- * the A830Irq/A830Fence/A830SelfTest tests. Semantics kept from XNU:
+/* Host double of GpuPlatform.h (GPU_HOST_TEST): the XNU wait-event and thread-call contract on std::thread, for the
+ * tests of the core and of a hardware driver. Semantics kept from XNU:
  *   - GpuAssertWait registers the calling thread on the event with a deadline; GpuWakeup wakes every registered waiter
  *     (also before it blocks, so GpuBlock then returns at once); GpuClearWait withdraws the registration; GpuBlock
  *     returns AWAKENED, TIMED_OUT or INTERRUPTED (HostAbort, THREAD_ABORTSAFE);

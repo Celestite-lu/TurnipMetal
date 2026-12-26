@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* Addresses whose pages a program binds as it goes (GpuBoSparse, GpuMethodBind), against a modelled SMMU and CP. */
+/* Addresses whose pages a program binds as it goes (GpuBoSparse, GpuMethodBind), against a modelled GPU. */
 #include "GpuRig.h"
 #include <random>
 

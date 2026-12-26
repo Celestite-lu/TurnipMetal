@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* Doubles for the tests of Sm8750Gpu/core: the IOKit memory the core uses, and the machine below it (RAM, the SMMU's walk and TLB, a CP
- * that runs the ring). Authored, not XNU headers. */
+/* Doubles for the kernel tests: the IOKit memory the core uses, and the RAM below it. Authored, not XNU headers. */
 #ifndef GPU_HOST_H
 #define GPU_HOST_H
 #include <algorithm>

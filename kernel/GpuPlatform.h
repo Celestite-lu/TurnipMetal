@@ -6,7 +6,7 @@
 #include <stdint.h>
 
 /* The kernel's threads, clocks and locks, as the core and a hardware driver use them: XNU's own calls, inline. With GPU_HOST_TEST they are
- * declared here and tests/HostSched.cpp implements them on the host's threads. */
+ * declared here and tests/kernel/HostSched.cpp implements them on the host's threads. */
 
 /* wait_result_t (kern/kern_types.h). */
 enum : int {GpuWaitWaiting=-1,GpuWaitAwakened=0,GpuWaitTimedOut=1,GpuWaitInterrupted=2,GpuWaitRestart=3};

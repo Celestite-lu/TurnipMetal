@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+"""Check the sources and run the tests that need no device.
+
+  tools/test             everything
+  tools/test NAME...     only the checks and tests named so, or that a changed file concerns: tools/test driver/Hazards.h
+
+The checks are "format" and "headers"; the tests are those of tests/host-tests.toml. A test is skipped, with the reason, when this machine lacks
+what it needs."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import re
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+
+REPO = Path(__file__).resolve().parents[1]
+BUILD = REPO / 'build'
+LLVM = Path(os.environ.get('LLVM', '/usr/lib/llvm-21'))
+VERBATIM = ('LICENSES/', 'mesa/')                      # other projects' files, and patches, whose context lines end in blanks
+
+
+def sources():
+    listed = subprocess.check_output(['git', '-C', REPO, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], text=True)
+    return [name for name in listed.split('\0') if name and (REPO / name).is_file()]
+
+
+def check_format():
+    """No blanks at the end of a line, a line feed at the end of a file, Python that compiles, and every patch in mesa/series."""
+    for name in sources():
+        text = (REPO / name).read_text()
+        if not name.startswith(VERBATIM):
+            for number, line in enumerate(text.split('\n'), 1):
+                if line != line.rstrip() or re.match(r'<{7}|>{7}', line):
+                    yield f'{name}:{number}: blanks at the end, or a merge conflict'
+        if text and not text.endswith('\n'):
+            yield f'{name}: no line feed at the end'
+        if name.endswith('.py') or text.startswith('#!/usr/bin/env python3'):
+            try:
+                compile(text, name, 'exec')
+            except SyntaxError as error:
+                yield f'{name}:{error.lineno}: {error.msg}'
+    listed = [line for line in (REPO / 'mesa/series').read_text().split('\n') if line and not line.startswith('#')]
+    for name in {file.name for file in (REPO / 'mesa').glob('*.patch')} ^ set(listed) | {n for n in listed if listed.count(n) > 1}:
+        yield f'mesa/series: {name} is not there exactly once with a file of that name'
+
+
+def check_headers():
+    """Every file says its licence, itself or in FILE.license, and LICENSES/ has the text."""
+    used = set()
+    for name in sources():
+        if not name.startswith('LICENSES/') and not name.endswith('.license'):
+            note = REPO / (name + '.license')
+            found = re.findall(r'SPDX-License-Identifier: ([\w.-]+)', (note if note.is_file() else REPO / name).read_text())
+            used.update(found[:1])
+            if not found:
+                yield f'{name}: no SPDX-License-Identifier'
+    for licence in sorted(used):
+        if not (REPO / f'LICENSES/{licence}.txt').is_file():
+            yield f'LICENSES/{licence}.txt is not there'
+
+
+def mesa_source():
+    store = BUILD / 'backend/store'
+    store.parent.mkdir(parents=True, exist_ok=True)
+    runpy.run_path(str(REPO / 'tools/metal_backend.py'))['fetch'](store)
+    return store
+
+
+def compiler_lab():
+    assembler = shutil.which('llvm-as', path=f'{LLVM}/bin{os.pathsep}{os.environ["PATH"]}')
+    if not assembler or not (LLVM / 'lib/libLLVMBitReader.a').is_file():
+        return None
+    os.environ.setdefault('LLVM_AS', assembler)
+    lab = BUILD / 'lab'
+    lab.mkdir(parents=True, exist_ok=True)
+    with (lab / 'log').open('w') as log:
+        if subprocess.run([sys.executable, REPO / 'tests/compiler/build.py', mesa_source(), LLVM, lab], stdout=log, stderr=log).returncode:
+            sys.exit(f'tests/compiler/build.py failed: {lab / "log"}')
+    return lab
+
+
+def built_driver():
+    driver = BUILD / 'TurnipMetal.bundle/Contents/MacOS/TurnipMetal'
+    return driver if driver.is_file() else None
+
+
+# What a test can name in "needs": the environment sets it, or this finds it.
+NEEDS = {
+    'METAL_MESA_SOURCE': (mesa_source, "a git repository with the pinned Mesa"),
+    'METAL_COMPILER_LAB': (compiler_lab, 'LLVM 21 with its static libraries (Ubuntu: llvm-21-dev; LLVM names another place)'),
+    'METAL_DRIVER': (built_driver, 'the driver: run tools/build first'),
+    'MACOS_SHARED_CACHE': (lambda: None, 'the directory of dyld_shared_cache_arm64e of macOS 27'),
+}
+
+
+def run_test(test):
+    out = tempfile.mkdtemp(prefix='turnipmetal-test.')
+    start = time.monotonic()
+    try:
+        done = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', test['run']], cwd=REPO, env={**os.environ, 'OUT': out},
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', timeout=3600)
+        return done.returncode, done.stdout, time.monotonic() - start
+    except subprocess.TimeoutExpired as late:
+        return 'no end in an hour', (late.stdout or b'').decode(errors='replace'), time.monotonic() - start
+    finally:
+        shutil.rmtree(out, ignore_errors=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('names', nargs='*', metavar='NAME')
+    parser.add_argument('--jobs', type=int, default=min(4, os.cpu_count()), help='tests at a time (default: 4; AddressSanitizer takes memory)')
+    args = parser.parse_args()
+    checks = {'format': check_format, 'headers': check_headers}
+    tests = tomllib.loads((REPO / 'tests/host-tests.toml').read_text())['test']
+    if args.names:
+        changed = [name for name in args.names if (REPO / name).exists()]
+        if unknown := set(args.names) - {*changed, *checks, *(test['name'] for test in tests)}:
+            parser.error(f'no test and no file: {" ".join(sorted(unknown))}')
+        checks = {name: check for name, check in checks.items() if changed or name in args.names}
+        tests = [test for test in tests if test['name'] in args.names or any(name.startswith(tuple(test['paths'])) for name in changed)]
+
+    failed = skipped = 0
+    for name, check in checks.items():
+        problems = list(check())
+        failed += bool(problems)
+        print(f'{"FAIL" if problems else "ok  "} {name}', *problems, sep='\n     ', flush=True)
+    for need in sorted({need for test in tests for need in test.get('needs', [])} - {need for need in NEEDS if os.environ.get(need)}):
+        if found := NEEDS[need][0]():
+            os.environ[need] = str(found)
+    runnable = []
+    for test in tests:
+        missing = [NEEDS[need][1] for need in test.get('needs', []) if not os.environ.get(need)]
+        skipped += bool(missing)
+        if missing:
+            print(f'skip {test["name"]}: needs {"; ".join(missing)}')
+        else:
+            runnable.append(test)
+    with ThreadPoolExecutor(args.jobs) as pool:
+        for test, (status, text, seconds) in zip(runnable, pool.map(run_test, runnable)):
+            failed += bool(status)
+            print(f'{"FAIL" if status else "ok  "} {test["name"]} ({seconds:.0f} s)', flush=True)
+            if status:
+                print(f'{text.rstrip()}\nexit status: {status}')
+    print(f'{len(checks) + len(runnable) - failed} passed, {failed} failed, {skipped} skipped')
+    return failed != 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -39,16 +39,18 @@ The same tablet, macOS 27.3.1:
 | How long a job of 0.16 ms waits while another program computes without a break (median) | 2.0 s | 4.4 ms | −99.8% |
 | Functions of the system's shaders that compile (27,578 in all) | 24,749 | 26,522 | +1,773 |
 
-### 0.18.0: ray tracing, mesh shaders and a more complete Metal
+### 1.0.0: ray tracing, mesh shaders and a more complete Metal
 
-| Measure | 0.17.0 | 0.18.0 | Change |
+| Measure | 0.17.0 | 1.0.0 | Change |
 | --- | ---: | ---: | --- |
 | Functions of the system's shaders that compile | 96.2% | 99.87% | |
 | Creating 64 pipelines not seen before at the same time | 107.7 ms | 28.1 ms | −74% |
 | Building the ray tracing structure for 524,288 triangles | not supported | 24.6 ms | |
 | Drawing 10,000 meshlets | not supported | 1.70 ms | |
+| MotionMark 1.3.1 (Safari) | 3,471 | 3,971 | +14% |
+| Submitting a job and waiting for it | 24 µs | 32 µs | +8 µs |
 
-99.87% is 26,956 of 26,990 functions, without the 591 of the debugging tools for Apple's own GPUs.
+99.87% is 26,956 of 26,990 functions, without the 591 of the debugging tools for Apple's own GPUs. MotionMark was run with the same script for every version; opened at browserbench.org, 1.0.0 scores about 4,500.
 
 ## How it came about
 
@@ -258,7 +260,7 @@ Each route has its strengths. An own command stream uses less CPU when recording
 
 ## Verification
 
-- **Conformance**: 357 cases run on the tablet and cover resources, blending, multisampling, tessellation, indirect commands, argument buffers, events, ray tracing, mesh and tile shaders, sparse resources, Metal 4 and recovery from faults. Their results are compared with references computed independently from the specification, in `tests/conformance/`;
+- **Conformance**: 358 cases run on the tablet and cover resources, blending, multisampling, tessellation, indirect commands, argument buffers, events, ray tracing, mesh and tile shaders, sparse resources, Metal 4 and recovery from faults. Their results are compared with references computed independently from the specification, in `tests/conformance/`;
 - **Shaders**: of the 26,990 functions in the shader libraries on the system volume of macOS 27.3, 26,956 compile (99.87%). Every function that is refused says why;
 - **Compute frameworks**: MLX's own tests, one by one; 16 operations and a training run of PyTorch, with the same results as on the CPU;
 - **The system's compute libraries**: about 480 operations of MPSGraph, Metal Performance Shaders, Core Image, Vision and Core ML, each compared with a reference on the CPU and with the previous version;

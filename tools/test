@@ -27,8 +27,9 @@ VERBATIM = ('LICENSES/', 'mesa/')                      # other projects' files, 
 
 
 def sources():
+    """Every file of the repository but the pictures."""
     listed = subprocess.check_output(['git', '-C', REPO, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], text=True)
-    return [name for name in listed.split('\0') if name and (REPO / name).is_file()]
+    return [name for name in listed.split('\0') if name and (REPO / name).is_file() and not name.endswith('.jpg')]
 
 
 def check_format():

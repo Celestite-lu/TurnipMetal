@@ -6,11 +6,11 @@ from pathlib import Path
 import runpy
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[2]
+REPO = HERE.parents[1]
 
 
 def main():
-    backend = runpy.run_path(str(REPO / 'tools/build-support/metal_backend.py'))
+    backend = runpy.run_path(str(REPO / 'tools/metal_backend.py'))
     run, output = backend['run'], Path(os.environ['OUT']).resolve()
     tree = output / 'mesa'
     backend['prepare'](os.environ['METAL_MESA_SOURCE'], tree)

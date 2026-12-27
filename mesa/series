@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-2-Clause-Patent
-# Applied in this order to the Mesa of pins/mesa.lock.toml by tools/build-support/metal_backend.py.
+# Applied in this order to the Mesa of pins/mesa.lock.toml by tools/metal_backend.py.
 0001-tu-Compile-shaders-without-a-device.patch
 0002-tu-Build-without-the-shader-compiler.patch
 0003-tu-Add-a-Darwin-kernel-backend-that-lives-out-of-tre.patch

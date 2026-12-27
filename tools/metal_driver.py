@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause-Patent
-"""Build TurnipMetal.bundle from userland/metal/driver: compile it, link it with the backend's static libraries, put the compiler
+"""Build TurnipMetal.bundle from driver/: compile it, link it with the backend's static libraries, put the compiler
 plug-in beside it with the identity Metal's shader cache knows it by, and sign both. Runs in the build container.
 
 Without --backend and --compiler it stops after a link that leaves the backend out, and checks that nothing else is missing."""
@@ -13,8 +13,7 @@ import re
 import shutil
 import subprocess
 
-PROJECT = Path(__file__).resolve().parents[2]
-METAL = PROJECT / 'userland/metal'
+PROJECT = Path(__file__).resolve().parents[1]
 SDK = Path(os.environ.get('MACOS_SDK', '/macos-sdk'))
 LLVM = Path('/usr/lib/llvm-21/bin')
 LD = '/opt/apple-toolchain/bin/aarch64-apple-darwin-ld'
@@ -34,7 +33,7 @@ exports:
 ...
 """
 
-# What the backend defines (userland/metal/backend/adreno.h): its own namespace, and Vulkan by its public names.
+# What the backend defines (backend/adreno.h): its own namespace, and Vulkan by its public names.
 BACKEND_SYMBOL = re.compile(r'__ZN[K]?6adreno|_vk[A-Z]')
 
 
@@ -44,7 +43,7 @@ def run(*args, **options):
 
 def compile_units(vulkan, objects):
     objects.mkdir(parents=True, exist_ok=True)
-    units = sorted((METAL / 'driver').rglob('*.mm'))
+    units = sorted((PROJECT / 'driver').rglob('*.mm'))
     wanted = {unit.stem + '.o' for unit in units}
     for stale in objects.glob('*.o'):
         if stale.name not in wanted:
@@ -75,7 +74,7 @@ def missing_symbols(bundle):
 def compiler_identity(plugin):
     """Names what a cached shader was compiled by. The plug-in contains the compiler's sources and its Mesa; the header is what the
     driver that runs the shader was built from."""
-    return hashlib.sha256(plugin.read_bytes() + (METAL / 'shader_abi.h').read_bytes()).digest()
+    return hashlib.sha256(plugin.read_bytes() + (PROJECT / 'shader_abi.h').read_bytes()).digest()
 
 
 def assemble(executable, plugin, output):
@@ -85,7 +84,7 @@ def assemble(executable, plugin, output):
     contents, resources = bundle / 'Contents', bundle / 'Contents/Resources'
     (contents / 'MacOS').mkdir(parents=True)
     resources.mkdir()
-    shutil.copyfile(METAL / 'driver/Info.plist', contents / 'Info.plist')
+    shutil.copyfile(PROJECT / 'driver/Info.plist', contents / 'Info.plist')
     shutil.copyfile(executable, contents / 'MacOS/TurnipMetal')
     (contents / 'MacOS/TurnipMetal').chmod(0o755)
     shutil.copyfile(plugin, resources / 'libAdrenoCompiler.dylib')

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // The compiler for the tests: bitcode and key to the header of a compiled stage and the NIR of its hardware stages, and of the vertex
 // function that a mesh function comes with, each serialized behind its size. The GPU's own code, which nothing here can run, has to come out as well.
-#include "../../../userland/metal/compiler/compiler.h"
-#include "../../../userland/metal/compiler/machine_code.h"
-#include "../../../userland/metal/nir_commands.h"
+#include "../../compiler/compiler.h"
+#include "../../compiler/machine_code.h"
+#include "../../nir_commands.h"
 
 #include <cstring>
 #include <llvm/IR/LLVMContext.h>

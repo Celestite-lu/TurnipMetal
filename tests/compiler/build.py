@@ -17,7 +17,7 @@ import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[2]
+REPO = HERE.parents[1]
 OPTIONS = ('buildtype=debugoptimized gallium-drivers=llvmpipe vulkan-drivers=freedreno,swrast llvm=enabled shared-llvm=enabled freedreno-kmds=wsl '
            'platforms= glx=disabled egl=disabled gbm=disabled opengl=false gles1=disabled gles2=disabled tools= build-tests=false video-codecs= '
            'vulkan-layers= libunwind=disabled lmsensors=disabled valgrind=disabled zstd=disabled').split()
@@ -60,15 +60,15 @@ def main():
     store, llvm, output = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve()
     output.mkdir(parents=True, exist_ok=True)
     tree, build = output / 'mesa', output / 'build'
-    runpy.run_path(str(REPO / 'tools/build-support/metal_backend.py'))['prepare'](store, tree)
+    runpy.run_path(str(REPO / 'tools/metal_backend.py'))['prepare'](store, tree)
     if not (build / 'build.ninja').is_file():
         subprocess.run(['meson', 'setup', '--wrap-mode=nodownload', build, tree, *('-D' + o for o in OPTIONS)], check=True)
     subprocess.run(['ninja', '-C', build, '-j' + os.environ.get('JOBS', '6'), TURNIP, SOFTWARE], check=True)
     lab = Lab(tree, build)
-    names = runpy.run_path(str(REPO / 'tools/build-support/metal_compiler.py'))['LLVM_LIBRARIES']
-    lab.library(output / 'compiler.so', [*sorted((REPO / 'userland/metal/compiler').glob('*.cpp')), HERE / 'translate.cpp'], 'tu_shader.cc', TURNIP,
+    names = runpy.run_path(str(REPO / 'tools/metal_compiler.py'))['LLVM_LIBRARIES']
+    lab.library(output / 'compiler.so', [*sorted((REPO / 'compiler').glob('*.cpp')), HERE / 'translate.cpp'], 'tu_shader.cc', TURNIP,
                 [llvm / 'include'], [llvm / f'lib/libLLVM{name}.a' for name in names])
-    lab.library(output / 'gpu.so', [HERE / 'gpu.cpp', HERE / 'rays.cpp', REPO / 'userland/metal/compiler/simdgroups.cpp'], 'lvp_device.c', SOFTWARE)
+    lab.library(output / 'gpu.so', [HERE / 'gpu.cpp', HERE / 'rays.cpp', REPO / 'compiler/simdgroups.cpp'], 'lvp_device.c', SOFTWARE)
 
 
 if __name__ == '__main__':

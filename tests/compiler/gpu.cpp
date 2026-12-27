@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Runs the compiler's NIR on Mesa's software Vulkan driver, for the tests: a C interface that Python loads. The driver executes in
 // this process, so any host memory is a buffer and its pointer is its GPU address.
-#include "../../../userland/metal/compiler/simdgroups.h"
-#include "../../../userland/metal/shader_abi.h"
+#include "../../compiler/simdgroups.h"
+#include "../../shader_abi.h"
 
 #include <cstdio>
 #include <cstdlib>

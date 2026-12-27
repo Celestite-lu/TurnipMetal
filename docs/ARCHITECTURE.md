@@ -100,9 +100,9 @@ flowchart TB
 
 | Module | Responsible only for | Does not know | Size |
 | --- | --- | --- | ---: |
-| Driver `userland/metal/driver/` | Metal's semantics: resources, encoders, read and write conflicts | registers, kernel calls, shader intermediate code | about 13,900 lines, about 1,600 of them for Metal 4 |
-| Back end `userland/metal/backend/` | turning what is to be drawn into Adreno commands | Metal's objects | about 2,900 lines |
-| Compiler `userland/metal/compiler/` | translating shaders | devices, processes, caches | about 6,600 lines |
+| Driver `driver/` | Metal's semantics: resources, encoders, read and write conflicts | registers, kernel calls, shader intermediate code | about 13,900 lines, about 1,600 of them for Metal 4 |
+| Back end `backend/` | turning what is to be drawn into Adreno commands | Metal's objects | about 2,900 lines |
+| Compiler `compiler/` | translating shaders | devices, processes, caches | about 6,600 lines |
 | Kernel `drivers/soc/gpu/` | Memory, timelines, order, power and frequency | Shaders, render passes | Memory, timelines and order (`Sm8750Gpu/core/`) about 3,200 lines; the rest is the hardware layer |
 
 Only three headers lie between the modules, about 930 lines together. Whoever changes a module has one or two headers beside it to read, and no other outside contract.
@@ -113,7 +113,7 @@ Only three headers lie between the modules, about 930 lines together. Whoever ch
 
 Metal.framework has a set of base classes for GPU drivers (`_MTLDevice`, `_MTLCommandBuffer`, `_MTLRenderPipelineState` and others), from which Apple's own drivers inherit too. With them, the system handles a command buffer's states, completion callbacks, labels, function libraries and function constants. Of the protocols' 1,500 or so methods the driver implements about 680 itself, about 140 of them for Metal 4.
 
-The host test `tests/metal/driver_contract.py` checks the built driver one by one against the system's protocols: each required method is either implemented or registered as refused; an optional one may also be left unanswered on purpose, but then has to be listed in the test's `UNANSWERED`. None may be missing, and the argument types have to agree.
+The host test `tests/driver_contract.py` checks the built driver one by one against the system's protocols: each required method is either implemented or registered as refused; an optional one may also be left unanswered on purpose, but then has to be listed in the test's `UNANSWERED`. None may be missing, and the argument types have to agree.
 
 ### The compiler lives in the system's compiler service
 
@@ -258,7 +258,7 @@ Each route has its strengths. An own command stream uses less CPU when recording
 
 ## Verification
 
-- **Conformance**: 357 cases run on the tablet and cover resources, blending, multisampling, tessellation, indirect commands, argument buffers, events, ray tracing, mesh and tile shaders, sparse resources, Metal 4 and recovery from faults. Their results are compared with references computed independently from the specification, in `tests/metal/conformance/`;
+- **Conformance**: 357 cases run on the tablet and cover resources, blending, multisampling, tessellation, indirect commands, argument buffers, events, ray tracing, mesh and tile shaders, sparse resources, Metal 4 and recovery from faults. Their results are compared with references computed independently from the specification, in `tests/conformance/`;
 - **Shaders**: of the 26,990 functions in the shader libraries on the system volume of macOS 27.3, 26,956 compile (99.87%). Every function that is refused says why;
 - **Compute frameworks**: MLX's own tests, one by one; 16 operations and a training run of PyTorch, with the same results as on the CPU;
 - **The system's compute libraries**: about 480 operations of MPSGraph, Metal Performance Shaders, Core Image, Vision and Core ML, each compared with a reference on the CPU and with the previous version;
@@ -296,4 +296,4 @@ Thanks also to:
 - the authors of [metal2vulkan](https://github.com/steelbrain/metal2vulkan) and [UniXNU/AdrenoMetal](https://github.com/UniXNU/AdrenoMetal), on which the graphics of 0.6 to 0.14 were built;
 - the authors of [UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal), and @deanu, @BapiGso, @stmtc233 and @Pidbid for the Adreno 830 ports and measurements they published.
 
-The commits the code comes from and their licences are in [NOTICE](../NOTICE) and in the patches of `userland/metal/mesa/`.
+The commits the code comes from and their licences are in [NOTICE](../NOTICE) and in the patches of `mesa/`.

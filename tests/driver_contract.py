@@ -6,7 +6,7 @@ not in UNANSWERED below; every method has the argument types the system calls it
 
   driver_contract.py SHARED_CACHE_DIRECTORY NATIVE_ADRENO_METAL [--list]
 
-NATIVE_ADRENO_METAL is what tools/build-support/metal_driver.py links, with its symbols."""
+NATIVE_ADRENO_METAL is what tools/metal_driver.py links, with its symbols."""
 from collections import Counter
 from pathlib import Path
 import re

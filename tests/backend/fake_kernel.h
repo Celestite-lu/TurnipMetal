@@ -3,7 +3,7 @@
 #pragma once
 #include <map>
 #include <vector>
-#include "../../../drivers/soc/gpu/Sm8750Gpu/gpu_abi.h"
+#include "../../gpu_abi.h"
 
 namespace fake {
 

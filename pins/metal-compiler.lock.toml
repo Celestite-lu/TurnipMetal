@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-2-Clause-Patent
-# LLVM as the shader compiler reads bitcode with it (tools/build-support/metal_compiler.py): the release of the build container's
+# LLVM as the shader compiler reads bitcode with it (tools/metal_compiler.py): the release of the build container's
 # clang, whose llvm-tblgen the cross build runs. cmake and third-party hold files the llvm archive's own build needs.
 
 [llvm]

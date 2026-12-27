@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Who finishes the Metal driver's command buffers: each once, in order, and no waiter held up by another's handler.
-#include "../../userland/metal/driver/Retirement.h"
+#include "../driver/Retirement.h"
 
 #include <atomic>
 #include <cstdio>

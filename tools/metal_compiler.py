@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause-Patent
 """Build the Metal shader compiler plug-in, libMetalCompiler.dylib, in the build container.
 
-It holds this repository's userland/metal/compiler, the parts of LLVM that read bitcode, and the Turnip that metal_backend.py built for
+It holds this repository's compiler/, the parts of LLVM that read bitcode, and the Turnip that metal_backend.py built for
 the compiler. /build/metal-compiler/llvm has the unpacked archives of pins/metal-compiler.lock.toml by their names.
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -14,7 +14,7 @@ import subprocess
 
 ROOT = Path('/build/metal-compiler')
 TURNIP = Path('/build/metal-backend/compiler')
-SOURCES = Path(__file__).resolve().parents[2] / 'userland/metal/compiler'
+SOURCES = Path(__file__).resolve().parents[1] / 'compiler'
 LLVM = Path('/usr/lib/llvm-21/bin')
 LINKER = '/opt/apple-toolchain/bin/aarch64-apple-darwin-ld'
 LLVM_LIBRARIES = ('BitReader', 'ScalarOpts', 'TransformUtils', 'Analysis', 'ProfileData', 'Core', 'Remarks', 'BitstreamReader', 'BinaryFormat', 'TargetParser', 'Support', 'Demangle')

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Which waits the Metal driver puts between encoders: none missing, and none twice.
-#include "../../userland/metal/driver/Hazards.h"
+#include "../driver/Hazards.h"
 
 #include <cstdio>
 #include <memory>

@@ -12,8 +12,8 @@ from pathlib import Path
 import subprocess
 import sys
 
-PROJECT = Path(__file__).resolve().parents[2]
-CONFORMANCE, BENCH = PROJECT / 'tests/metal/conformance', PROJECT / 'userland/bench/metal'
+PROJECT = Path(__file__).resolve().parents[1]
+CONFORMANCE, BENCH = PROJECT / 'tests/conformance', PROJECT / 'bench'
 SDK = Path(os.environ.get('MACOS_SDK', '/macos-sdk'))
 CLANG = '/usr/lib/llvm-21/bin/clang++'
 LD = '/opt/apple-toolchain/bin/aarch64-apple-darwin-ld'

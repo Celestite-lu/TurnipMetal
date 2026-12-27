@@ -14,7 +14,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 CONFORMANCE = HERE.parent
-SOURCES = sorted([*(CONFORMANCE / 'cases').glob('*.mm'), *(CONFORMANCE.parents[2] / 'userland/bench/metal').glob('*.mm')])
+SOURCES = sorted([*(CONFORMANCE / 'cases').glob('*.mm'), *(CONFORMANCE.parents[1] / 'bench').glob('*.mm')])
 LITERAL = re.compile(r'(?:joined\(\{((?:\w+, )+)@)?R"metal\((.*?)\)metal"', re.S)            # the last of some that are joined, or alone
 NAMED = re.compile(r'NSString \*const (\w+) = @R"metal\((.*?)\)metal"', re.S)
 # Words a case replaces before it compiles its source, each with what it puts there.

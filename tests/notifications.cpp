@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Who hears of the Metal driver's shared events: every listener once, in order, from as few threads as the kernel's calls allow, and
 // none of them awake for nothing.
-#include "../../userland/metal/driver/Notifications.h"
+#include "../driver/Notifications.h"
 
 #include <atomic>
 #include <cstdio>

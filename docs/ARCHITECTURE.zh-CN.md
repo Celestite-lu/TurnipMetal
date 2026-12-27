@@ -100,9 +100,9 @@ flowchart TB
 
 | 模块 | 只负责 | 不知道 | 规模 |
 | --- | --- | --- | ---: |
-| 驱动 `userland/metal/driver/` | Metal 的语义：资源、编码器、读写冲突 | 寄存器、内核调用、着色器中间码 | 约 13,900 行，其中 Metal 4 约 1,600 行 |
-| 后端 `userland/metal/backend/` | 把要画的内容变成 Adreno 命令 | Metal 对象 | 约 2,900 行 |
-| 编译器 `userland/metal/compiler/` | 翻译着色器 | 设备、进程、缓存 | 约 6,600 行 |
+| 驱动 `driver/` | Metal 的语义：资源、编码器、读写冲突 | 寄存器、内核调用、着色器中间码 | 约 13,900 行，其中 Metal 4 约 1,600 行 |
+| 后端 `backend/` | 把要画的内容变成 Adreno 命令 | Metal 对象 | 约 2,900 行 |
+| 编译器 `compiler/` | 翻译着色器 | 设备、进程、缓存 | 约 6,600 行 |
 | 内核 `drivers/soc/gpu/` | 内存、时间线、先后、供电与调频 | 着色器、渲染通道 | 内存、时间线和先后（`Sm8750Gpu/core/`）约 3,200 行，其余是硬件层 |
 
 模块之间只有三个头文件，合计约 930 行。改动某个模块时，需要读的外部约定就是它旁边的那一两个头文件。
@@ -113,7 +113,7 @@ flowchart TB
 
 Metal.framework 给各家 GPU 驱动准备了一组基类（`_MTLDevice`、`_MTLCommandBuffer`、`_MTLRenderPipelineState` 等），Apple 自己的驱动也从这里继承。继承它们以后，命令缓冲的状态流转、完成回调、标签、函数库和函数常量都由系统处理。协议里约 1,500 个方法，驱动自己实现约 680 个，其中 Metal 4 约 140 个。
 
-主机测试 `tests/metal/driver_contract.py` 拿编好的驱动对照系统的协议逐个核对：每个必需的方法要么实现，要么登记为“拒绝”；可选的方法还可以有意不回答，但要登记在测试的 `UNANSWERED` 里。不允许漏掉，参数类型也要一致。
+主机测试 `tests/driver_contract.py` 拿编好的驱动对照系统的协议逐个核对：每个必需的方法要么实现，要么登记为“拒绝”；可选的方法还可以有意不回答，但要登记在测试的 `UNANSWERED` 里。不允许漏掉，参数类型也要一致。
 
 ### 编译器住在系统的编译服务里
 
@@ -258,7 +258,7 @@ Snapintosh 的 [SnapMetal](https://github.com/Snapintosh/SnapMetal) 介于后两
 
 ## 验证
 
-- **一致性测试**：357 个用例在平板上运行，覆盖资源、混合、多重采样、曲面细分、间接命令、参数缓冲、事件、光线追踪、网格与 tile 着色器、稀疏资源、Metal 4 和故障恢复，结果与按规范独立算出的参考值比较，`tests/metal/conformance/`；
+- **一致性测试**：357 个用例在平板上运行，覆盖资源、混合、多重采样、曲面细分、间接命令、参数缓冲、事件、光线追踪、网格与 tile 着色器、稀疏资源、Metal 4 和故障恢复，结果与按规范独立算出的参考值比较，`tests/conformance/`；
 - **着色器**：macOS 27.3 系统卷里着色器库的 26,990 个函数，编过 26,956 个（99.87%）。拒绝的函数都写明原因；
 - **计算框架**：MLX 自带的测试逐项运行；PyTorch 的 16 种运算和一次训练与 CPU 的结果一致；
 - **系统计算库**：MPSGraph、Metal Performance Shaders、Core Image、Vision 和 Core ML 的约 480 项运算，与 CPU 参考和上一版逐项比较；
@@ -296,4 +296,4 @@ TurnipMetal 不是某个现有项目的移植版，和 [UniXNU/NativeMetal](http
 - [metal2vulkan](https://github.com/steelbrain/metal2vulkan) 和 [UniXNU/AdrenoMetal](https://github.com/UniXNU/AdrenoMetal) 的作者：0.6 到 0.14 的图形建立在它们之上；
 - [UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal) 的各位作者，以及 @deanu、@BapiGso、@stmtc233、@Pidbid 公开的 Adreno 830 移植和实测。
 
-代码的来源提交和许可见 [NOTICE](../NOTICE) 和 `userland/metal/mesa/` 各补丁的说明。
+代码的来源提交和许可见 [NOTICE](../NOTICE) 和 `mesa/` 各补丁的说明。

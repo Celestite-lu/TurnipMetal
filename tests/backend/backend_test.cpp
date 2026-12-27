@@ -20,7 +20,7 @@
 #include "tu_image.h"
 #include "tu_pipeline.h"
 #include "tu_util.h"
-#include "../../../drivers/common/include/SurfacePixels.h"
+#include "../../SurfacePixels.h"
 #include "streams.h"
 
 #define CHECK(condition) \

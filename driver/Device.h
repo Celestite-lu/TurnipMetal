@@ -58,7 +58,7 @@ void logRefusal(NSString *what);                       // once per text and proc
 void startThread(const char *name, std::function<void()> run);              // with the priority of what a user waits for
 
 // Methods that have nothing behind them: a command, which fails its command buffer naming itself, and one that makes an object, which
-// makes none. tests/metal/driver_contract.py knows them by their section.
+// makes none. tests/driver_contract.py knows them by their section.
 #define REFUSAL __attribute__((section("__TEXT,__refused,regular,pure_instructions")))
 #define REFUSED(...) - (void)__VA_ARGS__ REFUSAL { [self refuse:_cmd]; }
 #define REFUSED_OBJECT(...) - (id)__VA_ARGS__ REFUSAL { logRefusal(NSStringFromSelector(_cmd)); return nil; }

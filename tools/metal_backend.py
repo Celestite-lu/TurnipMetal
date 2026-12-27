@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause-Patent
 """Build the static libraries of TurnipMetal, the Metal driver, that come from Mesa.
 
-driver/libadreno.a       userland/metal/backend over Turnip without its shader compiler, and every vk* function that implements; needs -lz
+driver/libadreno.a       backend/ over Turnip without its shader compiler, and every vk* function that implements; needs -lz
 compiler/libturnip.a     Turnip with its shader compiler and no kernel backend: tu_compiler.h and NIR
 {driver,compiler}/flags  the options to compile against each
 
@@ -19,9 +19,8 @@ import sys
 import tempfile
 import tomllib
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[1]
 PIN = tomllib.loads((REPO / 'pins/mesa.lock.toml').read_text())['source']
-METAL = REPO / 'userland/metal'
 ROOT = Path('/build/metal-backend')
 LLVM = Path('/usr/lib/llvm-21/bin')
 LINKER = '/opt/apple-toolchain/bin/aarch64-apple-darwin-ld'
@@ -57,7 +56,7 @@ def mirror(sources, target):
 
 def prepare(store, tree):
     """The pinned Mesa from the git repository STORE, with this project's patches and sources."""
-    series = METAL / 'mesa/series'
+    series = REPO / 'mesa/series'
     patches = [series.parent / line for line in series.read_text().split('\n') if line and not line.startswith('#')]
     stamp, wanted = tree.with_name(tree.name + '.series'), PIN['commit'] + ''.join(p.read_text() for p in patches)
     if not stamp.is_file() or stamp.read_text() != wanted:
@@ -71,9 +70,9 @@ def prepare(store, tree):
                 run('patch', '--batch', '--forward', '--fuzz=0', '-s', '-p1', '-d', fresh, '-i', patch)
             mirror({p.relative_to(fresh): p for p in fresh.rglob('*') if p.is_file()}, tree)
         stamp.write_text(wanted)
-    mirror({Path('shader_abi.h'): METAL / 'shader_abi.h', Path('nir_commands.h'): METAL / 'nir_commands.h',
-            Path('backend/gpu_abi.h'): REPO / 'drivers/soc/gpu/Sm8750Gpu/gpu_abi.h',
-            **{Path('backend', file.name): file for file in (METAL / 'backend').iterdir()}}, tree / 'src/freedreno/vulkan/darwin')
+    mirror({Path('shader_abi.h'): REPO / 'shader_abi.h', Path('nir_commands.h'): REPO / 'nir_commands.h',
+            Path('backend/gpu_abi.h'): REPO / 'gpu_abi.h',
+            **{Path('backend', file.name): file for file in (REPO / 'backend').iterdir()}}, tree / 'src/freedreno/vulkan/darwin')
 
 
 class Symbols:

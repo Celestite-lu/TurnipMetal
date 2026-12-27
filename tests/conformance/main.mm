@@ -9,7 +9,7 @@
 #import "Case.h"
 #import "Gpu.h"
 #import "Runner.h"
-#import "../../../userland/bench/metal/MetalDevice.h"
+#import "../../bench/MetalDevice.h"
 
 #include <mach/mach_error.h>
 #include <map>

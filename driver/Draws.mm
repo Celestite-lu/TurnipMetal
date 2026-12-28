@@ -461,6 +461,10 @@ bool Draws::prepareToExecute(AdrenoIndirectCommands *commands, AdrenoRenderPipel
         _recording.fail(@"a render pipeline for an indirect command buffer without supportIndirectCommandBuffers, or of patches with open strides");
         return false;
     }
+    if (_pipeline && _pipeline->_vertexBuffers.shifted && commands->_layout.work) {
+        _recording.fail(@"a render pipeline with vertex attribute offsets over 4095 bytes for commands that bring their vertex buffers");
+        return false;
+    }
     const bool patched = _pipeline && _pipeline->_tessellation.vertices;
     if (patched && !commands->_layout.patches) {
         _recording.fail(@"a render pipeline of patches for an indirect command buffer that draws none");

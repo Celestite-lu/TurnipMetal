@@ -58,3 +58,4 @@
 0060-nir-search-Keep-the-known-low-zero-bits-when-an-inst.patch
 0061-nir-range_analysis-Stop-at-phis-whose-result-is-know.patch
 0062-ir3-spill-Set-the-flags-of-values-within-a-live-in.patch
+0063-ir3-spill-Free-what-a-block-recorded-with-its-last-s.patch

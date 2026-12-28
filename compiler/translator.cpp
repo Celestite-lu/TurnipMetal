@@ -489,6 +489,7 @@ Value Translator::emit(const llvm::Instruction &i) {
     case I::FDiv: return {rounded(cast<llvm::FPMathOperator>(i).hasAllowReciprocal() ? nir_fdiv(&b, fp(0), fp(1)) : precise::divide(&b, fp(0), fp(1)))};
     case I::FRem:
         if (t->getScalarType()->isBFloatTy()) return {bfloatRemainder(&b, x(0), x(1))};
+        if (t->getScalarType()->isHalfTy()) return {precise::halfRemainder(&b, x(0), x(1))};
         return {nir_frem(&b, x(0), x(1))};
     case I::FNeg: return {nir_fneg(&b, x(0))};
     case I::Add: return {nir_iadd(&b, x(0), x(1))};

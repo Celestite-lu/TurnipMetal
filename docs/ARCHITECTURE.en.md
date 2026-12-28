@@ -193,7 +193,7 @@ The GPU has no code that several programs share. Functions from a table, binary 
 
 - **8×8 matrices.** The matrix products of MLX, PyTorch and Metal Performance Shaders rest on `simdgroup_float8x8`. Each of a simdgroup's 32 threads holds two of the elements, and a product uses the GPU's instruction for exchange between threads, without going through memory. Which thread holds what is not free to choose: the shaders of these frameworks work out row and column from the thread's number, and another layout gives wrong products;
 - **Unrolled loops.** Metal's front end leaves loops marked for the driver to unroll. Once they are, temporary arrays fit in registers. The compiler builds such functions twice and keeps the one that uses less memory;
-- **Precise maths.** Outside fast math, Metal says how many units in the last place each function may be off, and the hardware's own instructions miss that. Division, `sqrt`, `sin`, `exp`, `pow` and others correct the hardware's result, and all of them meet it. Fast math and half precision still use the hardware's instructions.
+- **Precise maths.** Outside fast math, Metal says how many units in the last place each function may be off, and the hardware's own instructions miss that. Division, `sqrt`, `sin`, `exp`, `pow` and others correct the hardware's result, and all of them meet it. Fast math and half precision generally use the hardware's instructions. For half `fmod` and `frem`, the compiler reduces the dividend in two single-precision steps to avoid rounding the intermediate product to half.
 
 ### Several programs share the GPU
 

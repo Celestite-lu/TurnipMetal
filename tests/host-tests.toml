@@ -46,10 +46,20 @@ fi
 
 [[test]]
 name = "hazards"
-paths = ["driver/Hazards.h", "tests/hazards.cpp"]
+paths = ["driver/Hazards.h", "tests/hazards.cpp", "tests/hazard_lookup.mm"]
 run = '''
 c++ -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/hazards.cpp -o "$OUT/t"
 "$OUT/t"
+if command -v clang++ >/dev/null 2>&1; then
+  clang++ -std=c++20 -O2 -fno-exceptions -fobjc-arc -fobjc-runtime=gnustep-2.0 -Wall -Wextra -Werror -S -emit-llvm tests/hazard_lookup.mm -o "$OUT/lookup.ll"
+  awk '
+    /^define .*@registerRead[(]/ { lookup = 1 }
+    /^}/ { lookup = 0 }
+    lookup && !place && /@(llvm[.]objc[.]retain|objc_retain)/ { retained = 1 }
+    lookup && /load atomic / { place = 1 }
+    END { if (!place || retained) { print "expected a place lookup without a preceding retain"; exit 1 } }
+  ' "$OUT/lookup.ll"
+fi
 '''
 
 [[test]]

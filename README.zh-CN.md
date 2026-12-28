@@ -8,7 +8,7 @@
 面向 Adreno 的完整 Metal 驱动：用户态驱动、着色器编译器与内核调度核心。<br>
 系统把它当作一块普通的 GPU 加载，桌面、应用与机器学习框架无需改动。
 
-![Metal](https://img.shields.io/badge/Metal-3%20%7C%204-lightgrey) ![GPU](https://img.shields.io/badge/GPU-Adreno%20830-red) ![tests](https://img.shields.io/badge/conformance-358%2F358-brightgreen) [![license](https://img.shields.io/badge/license-BSD--2--Clause--Patent-blue)](LICENSE)
+![Metal](https://img.shields.io/badge/Metal-3%20%7C%204-lightgrey) ![GPU](https://img.shields.io/badge/GPU-Adreno%20830-red) ![tests](https://img.shields.io/badge/conformance-360%2F360-brightgreen) [![license](https://img.shields.io/badge/license-BSD--2--Clause--Patent-blue)](LICENSE)
 
 [支持状态](#支持状态) · [性能](#性能) · [架构](#架构) · [技术路线对比](#技术路线对比) · [移植](#移植) · [构建](#构建) · [English](README.md)
 
@@ -16,7 +16,7 @@
 
 <sub>屏幕画面为真机截图，机身为示意图</sub>
 
-| 358 / 358 | 约 4,500 | 32 µs | 75 词/秒 |
+| 360 / 360 | 约 4,500 | 32 µs | 75 词/秒 |
 | :---: | :---: | :---: | :---: |
 | 真机一致性用例全部通过 | MotionMark 1.3.1（Safari） | 提交一个任务并等它完成 | 本地大模型 Qwen3 0.6B（MLX） |
 

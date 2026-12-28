@@ -8,7 +8,7 @@
 A complete Metal driver for Adreno: user-space driver, shader compiler and the core of the kernel driver.<br>
 The system loads it like any other GPU. The desktop, applications and machine learning frameworks run unchanged.
 
-![Metal](https://img.shields.io/badge/Metal-3%20%7C%204-lightgrey) ![GPU](https://img.shields.io/badge/GPU-Adreno%20830-red) ![tests](https://img.shields.io/badge/conformance-358%2F358-brightgreen) [![license](https://img.shields.io/badge/license-BSD--2--Clause--Patent-blue)](LICENSE)
+![Metal](https://img.shields.io/badge/Metal-3%20%7C%204-lightgrey) ![GPU](https://img.shields.io/badge/GPU-Adreno%20830-red) ![tests](https://img.shields.io/badge/conformance-360%2F360-brightgreen) [![license](https://img.shields.io/badge/license-BSD--2--Clause--Patent-blue)](LICENSE)
 
 [Status](#status) · [Performance](#performance) · [Architecture](#architecture) · [Approaches compared](#approaches-compared) · [Porting](#porting) · [Building](#building) · [中文](README.zh-CN.md)
 
@@ -16,7 +16,7 @@ The system loads it like any other GPU. The desktop, applications and machine le
 
 <sub>The screen is a capture from the device, the body is an illustration</sub>
 
-| 358 / 358 | about 4,500 | 32 µs | 75 tokens/s |
+| 360 / 360 | about 4,500 | 32 µs | 75 tokens/s |
 | :---: | :---: | :---: | :---: |
 | conformance cases pass on the device | MotionMark 1.3.1 (Safari) | to submit a job and wait for it | Qwen3 0.6B on the tablet (MLX) |
 

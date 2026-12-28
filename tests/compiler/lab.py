@@ -51,7 +51,7 @@ class Draw(c.Structure):
 BUILD = Path(os.environ['METAL_COMPILER_LAB'])
 _compiler = c.CDLL(str(BUILD / 'compiler.so'), os.RTLD_LOCAL | os.RTLD_NOW)
 _compiler.translate.argtypes = [c.c_char_p, c.c_size_t, c.c_char_p, c.c_size_t, c.POINTER(CompileKey), c.POINTER(CompiledStage), c.c_void_p, c.c_size_t, c.c_char_p]
-_compiler.translate.restype = _compiler.meshStep.restype = c.c_int64
+_compiler.translate.restype = _compiler.meshStep.restype = _compiler.batchTextures.restype = c.c_int64
 _nir = c.create_string_buffer(64 << 20)
 _gpu = None
 
@@ -68,6 +68,12 @@ def compile(bitcode, stage, samples=None, amplification=1, threads=(0, 0, 0), te
     if size < 0:
         raise Refused(error.value.decode())
     return _nir[:size], header
+
+
+def batched(nir, batch=True):
+    """The NIR of a fragment function as the GPU's compiler has it before it batches texture fetches, or behind that."""
+    size = _compiler.batchTextures(c.c_bool(batch), nir, _nir, c.c_size_t(len(_nir)))
+    return _nir[:size]
 
 
 def mesh_step(draws):

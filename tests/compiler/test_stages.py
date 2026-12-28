@@ -51,10 +51,11 @@ define {returns} @shade({", ".join(p for p, _ in inputs)}) {{
 '''
 
 
-def machine_code(source):
-    """What the compiler for the GPU says of a kernel, the machine code last."""
-    return subprocess.run([sys.executable, '-c', 'import air, lab, sys; lab.compile(air.assemble(sys.stdin.read()), lab.COMPUTE)'], input=source, text=True,
-                          env={**os.environ, 'IR3_SHADER_DEBUG': 'cs'}, cwd=Path(__file__).parent, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=True).stdout
+def machine_code(source, stage='COMPUTE'):
+    """What the compiler for the GPU says of a function, the machine code last."""
+    return subprocess.run([sys.executable, '-c', f'import air, lab, sys; lab.compile(air.assemble(sys.stdin.read()), lab.{stage})'], input=source, text=True,
+                          env={**os.environ, 'IR3_SHADER_DEBUG': {'COMPUTE': 'cs', 'FRAGMENT': 'fs'}[stage]}, cwd=Path(__file__).parent, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, check=True).stdout
 
 
 def varying(n, location):

@@ -10,7 +10,7 @@
 The shader compiler accepts more code, large shaders compile faster, and bfloat results are rounded in their own format.
 
 - **Compiler**: LLVM's own atomic instructions, memory fills whose length is an argument of the function, and texture samples that end at the LOD or the bias. For a function it does not support, the system's log says which one and why.
-- **Compile time**: large shaders with many branches, loops and values take less time and memory to compile, by @wuyi-levard.
+- **Compile time**: large shaders with many branches, loops and values compile faster and in less memory. A shader with 5,000 branches went from 79 to 10 seconds in ir3 on a computer, and large shaders that run out of registers take up to 42% less memory there. By @wuyi-levard.
 - **bfloat and half**: bfloat arithmetic and comparisons are no longer done as half, and the remainder of two halves is rounded only once it is exact, by @Celestite-lu; `round` keeps negative zero, by @John962-65.
 - **Picture**: the compositor's frames have ten bits a colour, for smoother gradients, by @stmtc233; the display driver in the kernel has to support it. A frame is presented by the queue's thread after its command buffer is committed, and the committing thread no longer waits for it.
 - **Tests**: thanks to @John962-65 for better checks of the compiler and the backend.

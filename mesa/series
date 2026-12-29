@@ -62,3 +62,4 @@
 0064-ir3-legalize-Keep-one-state-for-each-block.patch
 0065-ir3-postsched-Free-the-graph-of-a-block-with-the-blo.patch
 0066-ir3-legalize-Go-on-when-opt_jump-removed-a-block.patch
+0067-nir-copy_prop_vars-Skip-unrelated-arrays-at-barriers.patch

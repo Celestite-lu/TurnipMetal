@@ -166,6 +166,11 @@ nir_def *roundAway(nir_builder *b, nir_def *x) {
     nir_def *whole = nir_ftrunc(b, x), *up = nir_fge_imm(b, nir_fabs(b, nir_fsub(b, x, whole)), 0.5);
     return nir_bcsel(b, up, nir_fadd(b, whole, nir_copysign(b, like(b, x, 1), x)), whole);
 }
+nir_def *nextAfter(nir_builder *b, nir_def *x, nir_def *y) {
+    // Mesa returns x on equality. Metal takes the sign of y for opposite zeros.
+    nir_def *zero = like(b, x, 0), *both = nir_iand(b, nir_feq(b, x, zero), nir_feq(b, y, zero));
+    return nir_bcsel(b, both, nir_copysign(b, zero, y), nir_nextafter(b, x, y));
+}
 // Of x half turns. The reduction to a quarter turn is exact, so whole and half values come out exact too.
 nir_def *withinTurn(nir_builder *b, nir_def *x) { return nir_fsub(b, x, nir_fmul_imm(b, nir_fround_even(b, nir_fmul_imm(b, x, 0.5)), 2)); }
 nir_def *sineOfHalfTurns(nir_builder *b, nir_def *x) {
@@ -698,6 +703,7 @@ const std::unordered_map<std::string_view, Emit> &table() {
         {"acosh", A(inverseHyperbolicCosine(b, x[0]))}, {"atanh", A(inverseHyperbolicTangent(b, x[0]))},
         {"pow", A(power(b, x[0], x[1], nir_fpow(b, nir_fabs(b, x[0]), x[1])))}, {"powr", A(nir_fpow(b, x[0], x[1]))},
         {"fmod", [](const Call &c) -> Value { return {fmod(c.b(), c.def(0), c.def(1), c.call.getType())}; }},
+        {"nextafter", A(nextAfter(b, x[0], x[1]))},
         {"fdim", A(nir_fmax(b, nir_fsub(b, x[0], x[1]), like(b, x[0], 0)))}, {"copysign", A(nir_copysign(b, x[0], x[1]))}, {"ldexp", A(nir_ldexp(b, x[0], x[1]))},
         {"fmin", N(nir_fmin(b, x[0], x[1]))}, {"fmax", N(nir_fmax(b, x[0], x[1]))}, {"minnum", N(nir_fmin(b, x[0], x[1]))}, {"maxnum", N(nir_fmax(b, x[0], x[1]))},
         {"fmin3", N(nir_fmin(b, nir_fmin(b, x[0], x[1]), x[2]))}, {"fmax3", N(nir_fmax(b, nir_fmax(b, x[0], x[1]), x[2]))},

@@ -6,12 +6,13 @@
 ## Without a device
 
 ```bash
+tools/pr-check                  # before a pull request: checks each commit after dev and runs the tests it touches
 tools/test                      # everything
 tools/test kernel backend       # these
 tools/test driver/Hazards.h     # what a change of this file concerns
 ```
 
-It checks the form and the licence line of every file, then runs the tests of [`tests/host-tests.toml`](../tests/host-tests.toml):
+`tools/test` checks the form and the licence line of every file, then runs the tests of [`tests/host-tests.toml`](../tests/host-tests.toml):
 
 | Test | What it covers |
 | --- | --- |
@@ -21,6 +22,7 @@ It checks the form and the licence line of every file, then runs the tests of [`
 | `compiler` | Shaders in AIR through the compiler; Mesa's software Vulkan driver runs the result and the test compares what it computes |
 | `driver-contract` | The built driver against the protocols of the system's Metal.framework: no required method is missing, no argument type differs |
 | `hazards`, `retirement`, `notifications`, `pipeline-variants` | One header of `driver/` each |
+| `compare` | How `metal-bench --compare` tells that a line got better or worse |
 | `conformance` | The references of the conformance program, and that its shaders compile |
 | `build-trees` | `tools/build` starts over with another toolchain or LLVM |
 
@@ -54,4 +56,13 @@ The README's figures come from a OnePlus Pad 2 Pro with default settings. Two dr
 - **MotionMark**: version 1.3.1 in Safari;
 - **MLX**: Qwen3 0.6B in 4 bits, tokens generated per second; the product of two 2048 × 2048 matrices in single precision.
 
-Hold the GPU's clock still for numbers of `metal-bench` that are compared: its line `clock` times a fixed piece of arithmetic and moves when the clock does.
+### Comparing two drivers
+
+```bash
+metal-bench --compare BEFORE.bundle AFTER.bundle          # everything
+metal-bench --compare BEFORE.bundle AFTER.bundle memory   # this section only
+```
+
+Both drivers, built with the same options, run in turns on the same device, seven times each, so that heat and the clock reach both alike. A line got worse only when every run of one driver is worse than every run of the other; for a driver compared with itself, chance does that to a line once in 3,432 comparisons. The output lists the lines that differ, with both medians and ranges, and ends with a summary; the exit status is 1 when any line got worse. The line `clock` times a fixed piece of arithmetic: when it alone got worse, the clock moved.
+
+A pull request that changes the driver, and every release, has to pass this comparison; see [Contributing](../CONTRIBUTING.en.md#regression-and-performance).

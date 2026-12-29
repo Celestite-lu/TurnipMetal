@@ -6,12 +6,13 @@
 ## 不需要设备的测试
 
 ```bash
+tools/pr-check                  # 提交 PR 前运行：检查 dev 之后的每个提交，并运行它改到的测试
 tools/test                      # 全部
 tools/test kernel backend       # 只跑这几个
 tools/test driver/Hazards.h     # 只跑和这个文件有关的
 ```
 
-它检查每个文件的格式和许可标识，再运行 [`tests/host-tests.toml`](../tests/host-tests.toml) 里的测试：
+`tools/test` 检查每个文件的格式和许可标识，再运行 [`tests/host-tests.toml`](../tests/host-tests.toml) 里的测试：
 
 | 测试 | 覆盖什么 |
 | --- | --- |
@@ -21,6 +22,7 @@ tools/test driver/Hazards.h     # 只跑和这个文件有关的
 | `compiler` | 把 AIR 着色器交给编译器，由 Mesa 的软件 Vulkan 驱动执行，再比较计算结果 |
 | `driver-contract` | 拿编好的驱动对照系统 Metal.framework 的协议：必需的方法一个不缺，参数类型一致 |
 | `hazards`、`retirement`、`notifications`、`pipeline-variants` | 各对应 `driver/` 里的一个头文件 |
+| `compare` | `metal-bench --compare` 怎样判断一行变好或变差 |
 | `conformance` | 一致性程序所用的参考值，以及它的着色器能否编译 |
 | `build-trees` | 换了工具链或 LLVM，`tools/build` 会从头编译 |
 
@@ -54,4 +56,13 @@ README 里的数据来自默认设置的一加平板 2 Pro。比较两份驱动�
 - **MotionMark**：Safari 里的 1.3.1 版；
 - **MLX**：4 位量化的 Qwen3 0.6B 每秒生成的词数；两个 2048 × 2048 单精度矩阵的乘积。
 
-用 `metal-bench` 比较数据时应固定 GPU 频率：输出里的 `clock` 一行测量一段固定的运算，频率变化时它也会变。
+### 比较两份驱动
+
+```bash
+metal-bench --compare 修改前.bundle 修改后.bundle          # 全部
+metal-bench --compare 修改前.bundle 修改后.bundle memory   # 只比较这一节
+```
+
+两份驱动用同样的选项编译，在同一台设备上交替运行，各 7 次，发热和频率对两边的影响因此相同。只有一份驱动的每一次都比另一份的每一次差，才算这一行变差；同一份驱动和自己比较时，一行因偶然被判为变差的概率是 1/3432。输出列出有变化的行，写明两边的中位数和范围，最后一行是汇总；有任何一行变差时退出码为 1。`clock` 一行测量一段固定的运算，只有它变差，说明的是频率变了。
+
+改动驱动的 PR 和每个发布版本都要通过这项比较，见[参与贡献](../CONTRIBUTING.md#回归与性能)。

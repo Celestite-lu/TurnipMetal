@@ -490,6 +490,21 @@ class Builtins(unittest.TestCase):
     def test_fast_math_chooses_the_number_beside_nan(self):
         self.check({name: CASES[name] for name in ('fmin.f32', 'fmax.f32', 'saturate.f32')}, flags='fast')
 
+    def test_nextafter(self):
+        for t, width, precision, least, largest in [(F, 32, 24, 2**-149, (2 - 2**-23) * 2**127),
+                                                    (H, 16, 11, 2**-24, 65504)]:
+            up, down = 1 + 2**(1 - precision), 1 - 2**-precision
+            with self.subTest(t):
+                self.assertBits(f'nextafter.f{width}', [t, t], t,
+                                [(0.0, -0.0), (-0.0, 0.0), (0.0, -1), (-0.0, 1), (1, 1), (1, 0), (-1, -2),
+                                 (largest, inf), (-inf, 0), (inf, inf), (nan, 1), (1, nan)],
+                                [-0.0, 0.0, -least, least, 1, down, -up, inf, -largest, inf, nan, nan], width)
+            with self.subTest(t, lanes=4):
+                v, op = f'<4 x {t}>', f'air.nextafter.v4f{width}'
+                cols = [[(1, -1, 0.0, -0.0)], [(2, 0, -0.0, 0.0)]]
+                got, = self.evaluate(f'%r0 = call {v} @{op}({v} %x0, {v} %x1)', [v, v], [v], cols, f'declare {v} @{op}({v}, {v})')
+                self.assertEqual(air.pack(v, got), air.pack(v, [(up, -down, -0.0, 0.0)]))
+
     def test_counts_of_zero(self):
         self.check(ZERO_IS_DEFINED, ', i1 false')
 

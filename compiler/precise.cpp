@@ -181,9 +181,12 @@ Wave wave(nir_builder *b, nir_def *radians) {
 
 Wave waveOfHalfTurns(nir_builder *b, nir_def *halfTurns) {
     Exact exact(b);
-    nir_def *x = nir_fabs(b, halfTurns), *quarters = nir_fround_even(b, nir_fmul_imm(b, x, 2)), *r = nir_fmul_imm(b, nir_fsub(b, x, nir_fmul_imm(b, quarters, 0.5)), M_PI);
+    // With 24 significant bits every finite magnitude from 2^24 on is an even integer.
+    nir_def *x = nir_bcsel(b, within(b, halfTurns, 24, 128), nir_imm_float(b, 0), nir_fabs(b, halfTurns));
+    nir_def *quarters = nir_fround_even(b, nir_fmul_imm(b, x, 2)), *r = nir_fmul_imm(b, nir_fsub(b, x, nir_fmul_imm(b, quarters, 0.5)), M_PI);
     nir_def *whole = nir_fmul_imm(b, nir_ffloor(b, nir_fmul_imm(b, quarters, 0.25)), 4);
-    Wave result = waveInQuadrant(b, r, nir_f2i32(b, nir_fsub(b, quarters, whole)));
+    nir_def *quadrant = nir_bcsel(b, nir_fisfinite(b, x), nir_fsub(b, quarters, whole), nir_imm_float(b, 0));
+    Wave result = waveInQuadrant(b, r, nir_f2i32(b, quadrant));
     return {nir_ixor(b, result.sine, signOf(b, halfTurns)), result.cosine};
 }
 

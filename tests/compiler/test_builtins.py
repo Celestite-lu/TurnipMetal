@@ -345,6 +345,15 @@ class Builtins(unittest.TestCase):
                 worst = max((abs(g - expected(*row)) / 2.0 ** (max(math.frexp(expected(*row))[1], -125) - 24), row, g) for row, g in zip(zip(*(air.unpack(F, air.pack(F, c)) for c in columns)), got))
                 self.assertLessEqual(worst[0], limit, worst)
 
+    def test_large_half_turns(self):
+        large = float.fromhex('0x1.fffffep127')
+        rows = [(2**24 - 1,), (2**24,), (2**127,), (-2**127,), (large,), (-large,), (inf,), (-inf,), (nan,)]
+        self.assertBits('sinpi.f32', [F], F, rows, [-0.0, 0.0, 0.0, -0.0, 0.0, -0.0, nan, nan, nan], 32)
+        self.assertBits('cospi.f32', [F], F, rows, [-1.0, 1.0, 1.0, 1.0, 1.0, 1.0, nan, nan, nan], 32)
+        mixed = [((0.5, inf, nan, 1.0),)]
+        self.check({'sinpi.v4f32': ([V4], V4, mixed, lambda x: (1.0, nan, nan, -0.0), 0),
+                    'cospi.v4f32': ([V4], V4, mixed, lambda x: (-0.0, nan, nan, -1.0), 0)})
+
     def test_half_fmod(self):
         # 2050 - 3 * 683 loses one in half. The last quotient exceeds the precision of single.
         columns = [[2050, -2050, -6, 65504, 65504], [3, -3, 2, 0.5, 1029 * 2**-23]]

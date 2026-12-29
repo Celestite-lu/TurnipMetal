@@ -232,6 +232,27 @@ static void destroy(const Picture &p) {
     free(device, p.memory);
 }
 
+// Turnip compresses an image for views of other formats when it is told which, and each of them can be compressed.
+static void viewsLeaveAnImageCompressed() {
+    const auto isCompressed = [](VkFormat format, const std::vector<VkFormat> &views) {
+        const VkImageFormatListCreateInfo list = {.sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO,
+                                                  .viewFormatCount = uint32_t(views.size()), .pViewFormats = views.data()};
+        const VkImageCreateInfo info = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .pNext = &list, .flags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT,
+            .imageType = VK_IMAGE_TYPE_2D, .format = format, .extent = {256, 256, 1}, .mipLevels = 1, .arrayLayers = 1,
+            .samples = VK_SAMPLE_COUNT_1_BIT, .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT};
+        VkImage image;
+        CHECK(vkCreateImage(device->handle, &info, nullptr, &image) == VK_SUCCESS);
+        const bool compressed = tu_image_from_handle(image)->layout[0].ubwc;
+        vkDestroyImage(device->handle, image, nullptr);
+        return compressed;
+    };
+    CHECK(isCompressed(VK_FORMAT_B8G8R8A8_UNORM, {VK_FORMAT_R32_UINT, VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_A2R10G10B10_UNORM_PACK32}));
+    CHECK(!isCompressed(VK_FORMAT_B8G8R8A8_UNORM, {}));
+    CHECK(!isCompressed(VK_FORMAT_R32_UINT, {VK_FORMAT_R32_UINT, VK_FORMAT_E5B9G9R9_UFLOAT_PACK32}));
+    CHECK(!isCompressed(VK_FORMAT_R32G32_UINT, {VK_FORMAT_R32G32_UINT, VK_FORMAT_R64_UINT}));
+}
+
 // With a format for depth or stencil: tests and writes them, and draws to nothing else.
 static VkPipeline graphics(const char *fragment, bool blends = false, VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT,
                            VkFormat depth = VK_FORMAT_UNDEFINED, VkFormat stencil = VK_FORMAT_UNDEFINED, const char *patches = nullptr) {
@@ -2115,6 +2136,7 @@ int main(int, char **arguments) {
     importsKeepTheirIdentity();
     addressesGetMemoryPageByPage(queue);
     tilesAreWhereTheHardwareLooks();
+    viewsLeaveAnImageCompressed();
     equalSamplersShareASlot();
     writesToATextureNotMadeForThemAreLost(queue);
     anyAllocationMayBeRefused(queue);

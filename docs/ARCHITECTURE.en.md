@@ -122,7 +122,7 @@ The host test `tests/driver_contract.py` checks the built driver one by one agai
 When an application creates a pipeline, Metal.framework first looks in the system's shader cache. Only when the shader is not there does the system's compiler service load this project's compiler plug-in. As a result:
 
 - the system does the specialization of function constants, linking, reflection, the cache on disk and the sandbox;
-- a compiler error affects that one compilation and does not take the application with it;
+- a compiler error affects that one compilation and does not take the application with it, and the system's log names the function, its stage and the reason;
 - there is no compiler in the application's process, so the driver itself is less than half the size and has nothing of it to initialize at launch.
 
 In the plug-in, upstream LLVM reads Metal's intermediate code, AIR, whose function constants the system has already specialized; a layer of about six thousand lines translates it to Mesa's NIR; and Mesa's ir3 compiler generates machine code. Parsing, optimization, the reconstruction of control flow and register allocation are all mature upstream code.

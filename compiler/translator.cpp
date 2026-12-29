@@ -374,7 +374,7 @@ Value Translator::invoke(const llvm::CallInst &c) {
         return {};
     }
     if (f->isDeclaration()) return emitBuiltin(*this, c, f->getName());
-    if (f->getFunctionType() != c.getFunctionType()) throw Refusal("A call does not match the definition of " + f->getName().str());
+    if (!sameShape(f->getFunctionType(), c.getFunctionType())) throw Refusal("A call does not match the definition of " + f->getName().str());
     std::vector<Value> arguments;
     for (unsigned i = 0; i < f->arg_size(); ++i) arguments.push_back(get(c.getArgOperand(i)));
     if (f->isVarArg()) arguments.push_back(variableArguments(c, f->arg_size()));

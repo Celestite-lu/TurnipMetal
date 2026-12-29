@@ -29,12 +29,6 @@ llvm::StringRef bitcodeOf(llvm::StringRef file) {
     return file.substr(at, bytes);
 }
 
-// Structures of two modules are different types, by whatever name.
-bool sameShape(const llvm::Type *one, const llvm::Type *other) {
-    if (one == other) return true;
-    return one->getTypeID() == other->getTypeID() && one->getNumContainedTypes() && std::ranges::equal(one->subtypes(), other->subtypes(), sameShape);
-}
-
 // Copies out of a library what a module needs of it.
 class Library final : llvm::ValueMaterializer {
 public:
@@ -114,6 +108,18 @@ private:
 };
 
 }  // namespace
+
+// Structures of two modules are different types, by whatever name, and so is what is made of them. Any other type there is once.
+bool sameShape(const llvm::Type *one, const llvm::Type *other) {
+    if (one == other) return true;
+    if (one->getTypeID() != other->getTypeID()) return false;
+    if (one->isArrayTy()) {
+        if (one->getArrayNumElements() != other->getArrayNumElements()) return false;
+    } else if (auto *structure = llvm::dyn_cast<llvm::StructType>(one)) {
+        if (structure->isPacked() != llvm::cast<llvm::StructType>(other)->isPacked()) return false;
+    } else if (!one->isFunctionTy() || one->isFunctionVarArg() != other->isFunctionVarArg()) return false;
+    return std::ranges::equal(one->subtypes(), other->subtypes(), sameShape);
+}
 
 std::unique_ptr<llvm::Module> readModule(std::span<const uint8_t> bitcode, std::span<const uint8_t> libraries, llvm::LLVMContext &context) {
     const auto text = [](std::span<const uint8_t> bytes) { return llvm::StringRef(reinterpret_cast<const char *>(bytes.data()), bytes.size()); };

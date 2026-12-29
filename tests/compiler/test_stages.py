@@ -1336,6 +1336,105 @@ ret %struct.pair %r }"""
         with self.assertRaisesRegex(lab.Refused, 'both'):
             self.run_with(self.TABLE + library.replace('WHAT', 'i32'), main=main)
 
+    def test_shapes_that_differ_do_not_match(self):
+        """Neither in what a library exports nor among what a table may lead to, where inlining such a function would reach @nowhere."""
+        exported = air.kernel('%s = call %pair @both(i32 %i)\n%r0 = extractvalue %pair %s, 0', [], ['i32'], '%pair = type { i32, WHAT }\ndeclare %pair @both(i32)')
+        library = '%pair = type { i32, WHAT }\ndefine %pair @both(i32 %x) { ret %pair zeroinitializer }'
+        called = air.kernel('%r0 = call i32 @apply(ptr @other, i32 7)', [], ['i32'], """%pair = type { i32, WHAT }
+declare i32 @apply(ptr, i32)
+declare void @nowhere()
+define %pair @other(i32 %x) {
+call void @nowhere()
+ret %pair zeroinitializer }""")
+        caller = """%pair = type { i32, WHAT }
+define i32 @apply(ptr %f, i32 %x) {
+%p = call %pair %f(i32 %x)
+%r = extractvalue %pair %p, 0
+ret i32 %r }"""
+        for one, other in [('[2 x i32]', '[3 x i32]'), ('<2 x i32>', '<4 x i32>'), ('{ i8, i32 }', '<{ i8, i32 }>'), ('ptr', 'ptr addrspace(1)')]:
+            with self.subTest(one=one, other=other):
+                with self.assertRaisesRegex(lab.Refused, 'another both'):
+                    self.run_with(library.replace('WHAT', other), main=exported.replace('WHAT', one))
+                self.assertEqual([0, 0], self.run_with(caller.replace('WHAT', other), main=called.replace('WHAT', one)))
+        with self.assertRaisesRegex(lab.Refused, 'another shared'):
+            self.run_with(self.TABLE + 'define i32 @shared(i32 %x, ...) { ret i32 %x }')
+
+    def test_libraries_pass_structures_to_each_other(self):
+        """Each module has its own pair type, and @both the one of the kernel, which declares it."""
+        pair = '%pair = type { i32, i32 }\n'
+        main = air.kernel('%s = call %pair @both(i32 %i)\n%a = extractvalue %pair %s, 1\n%b = call i32 @twice(i32 %i)\n%r0 = add i32 %a, %b', [], ['i32'],
+                          pair + 'declare %pair @both(i32)\ndeclare i32 @twice(i32)')
+        first = pair + '''define %pair @both(i32 %x) {
+%y = add i32 %x, 5
+%r = insertvalue %pair undef, i32 %y, 1
+ret %pair %r }'''
+        second = pair + '''declare %pair @both(i32)
+define i32 @twice(i32 %x) {
+%s = call %pair @both(i32 %x)
+%y = extractvalue %pair %s, 1
+%r = mul i32 %y, 2
+ret i32 %r }'''
+        self.assertEqual([15, 18], self.run_with(first, second, main=main))
+
+    def test_a_library_calls_a_callback_returning_a_structure(self):
+        """The library has its own pair type. Inlining the packed alternative would reach @nowhere."""
+        main = air.kernel('%r0 = call i32 @apply(ptr @set_second, i32 %i)', [], ['i32'], """%pair = type { i32, i32 }
+declare i32 @apply(ptr, i32)
+define %pair @set_second(%pair %p, i32 %x) {
+%r = insertvalue %pair %p, i32 %x, 1
+ret %pair %r }
+declare void @nowhere()
+define <{ i32, i32 }> @packed(%pair %p, i32 %x) {
+call void @nowhere()
+ret <{ i32, i32 }> zeroinitializer }
+!air.visible = !{!1}
+!1 = !{ptr @packed}""")
+        library = """%pair = type { i32, i32 }
+define i32 @apply(ptr %f, i32 %x) {
+%p = call %pair %f(%pair { i32 42, i32 0 }, i32 %x)
+%a = extractvalue %pair %p, 0
+%b = extractvalue %pair %p, 1
+%r = sub i32 %a, %b
+ret i32 %r }"""
+        self.assertEqual([42, 41], self.run_with(library, main=main))
+
+    def test_a_variadic_callback_without_extra_arguments(self):
+        main = air.kernel('%r0 = call i32 @apply(ptr @add, i32 %i)', [], ['i32'], """%box = type { i32 }
+declare i32 @apply(ptr, i32)
+define i32 @add(%box %b, i32 %x, ...) {
+%base = extractvalue %box %b, 0
+%r = add i32 %base, %x
+ret i32 %r }""")
+        library = """%box = type { i32 }
+define i32 @apply(ptr %f, i32 %x) {
+%r = call i32 (%box, i32, ...) %f(%box { i32 42 }, i32 %x)
+ret i32 %r }"""
+        self.assertEqual([42, 43], self.run_with(library, main=main))
+
+    def test_a_variadic_callback_reads_its_extra_arguments(self):
+        main = air.kernel('%r0 = call i32 @apply(ptr @adjust, i32 %i)', [], ['i32'], """%box = type { i32 }
+declare i32 @apply(ptr, i32)
+declare void @llvm.va_start.p0(ptr)
+declare void @llvm.va_end.p0(ptr)
+define i32 @adjust(%box %b, ...) {
+%base = extractvalue %box %b, 0
+%list = alloca ptr
+call void @llvm.va_start.p0(ptr %list)
+%first = load ptr, ptr %list
+%wide = load i64, ptr %first
+%a = trunc i64 %wide to i32
+%second = getelementptr i64, ptr %first, i64 1
+%x = load i32, ptr %second
+call void @llvm.va_end.p0(ptr %list)
+%sum = add i32 %base, %a
+%r = sub i32 %sum, %x
+ret i32 %r }""")
+        library = """%box = type { i32 }
+define i32 @apply(ptr %f, i32 %x) {
+%r = call i32 (%box, ...) %f(%box { i32 42 }, i64 5, i32 %x)
+ret i32 %r }"""
+        self.assertEqual([47, 46], self.run_with(library, main=main))
+
     def test_program_scope_values_are_made_first(self):
         library = self.TABLE + """@made = internal addrspace(2) global i32 0
 define internal void @make() { store i32 44, ptr addrspace(2) @made

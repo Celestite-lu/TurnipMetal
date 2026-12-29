@@ -71,7 +71,7 @@ UNARY = {
     'asinh': (SMALL + [100.0, 1e-3], math.asinh, 1e-5), 'acosh': ([1.0, 1.5, 2.0, 10.0, 100.0], math.acosh, 1e-5),
     'atanh': ([0.0, 0.01, 0.1, -0.2, 0.3, 0.5, -0.9, 0.99], math.atanh, 1e-5),
     'cbrt': (GENERAL, lambda x: math.copysign(abs(x) ** (1 / 3), x), 1e-5), 'log1p': (SMALL + [1e-6, -0.75, 100.0], lambda x: math.log1p(x) if x > -1 else nan, 1e-5),
-    'expm1': (SMALL + [1e-6, 20.0, -20.0], math.expm1, 1e-5), 'logb': ([0.0, 0.3, 1.0, -7.5, 1024.0], lambda x: math.frexp(x)[1] - 1.0 if x else -inf, 0),
+    'expm1': (SMALL + [1e-6, 7.22265625, 20.0, -20.0], math.expm1, 1e-5), 'logb': ([0.0, 0.3, 1.0, -7.5, 1024.0], lambda x: math.frexp(x)[1] - 1.0 if x else -inf, 0),
     'asinpi': (UNIT, lambda x: math.asin(x) / math.pi, 1e-5), 'acospi': (UNIT, lambda x: math.acos(x) / math.pi, 1e-5), 'atanpi': (GENERAL, lambda x: math.atan(x) / math.pi, 1e-6),
 }
 CASES = {f'{prefix}{name}.f32': ([F], F, [(x,) for x in xs], f, tolerance) for name, (xs, f, tolerance) in UNARY.items() for prefix in ('', 'fast_')}
@@ -228,6 +228,7 @@ PRECISE = {
     'acosh': ([(abs(x),) for x in between(1, 3) + spread(1.0000002, 1e30)], math.acosh, 4),
     'sinh': ([(x,) for x in between(-10, 10)], math.sinh, 4), 'cosh': ([(x,) for x in between(-10, 10)], math.cosh, 4),
     'pow': ([(abs(x), y) for x, y in zip(spread(0.01, 100), between(-19, 19))] + [(1 + x / 1000, 2000.0) for x in range(1, 40)] + [(3.0, 2.0), (-2.0, 3.0), (1.0, 7.0)], math.pow, 16),
+    'tanh': ([(x,) for x in between(-10, 10) + [0.25150254368782043, -0.528419554233551, single(math.atanh(0.5))]], math.tanh, 5),
 }
 
 
@@ -396,6 +397,18 @@ class Builtins(unittest.TestCase):
                 got_bits = struct.unpack(fmt_u, struct.pack(fmt_f, actual))[0]
                 want_bits = struct.unpack(fmt_u, struct.pack(fmt_f, want))[0]
                 self.assertEqual(got_bits, want_bits, f'{name}{row}: got {actual!r} ({got_bits:#x}), want {want!r} ({want_bits:#x})')
+
+    def test_tanh_limits(self):
+        for t, width in [(F, 32), (H, 16)]:
+            with self.subTest(t):
+                self.assertBits(f'tanh.f{width}', [t], t, [(nan,), (-inf,), (-0.0,), (0.0,), (inf,)], [nan, -1.0, -0.0, 0.0, 1.0], width)
+
+    def test_tanh_of_half(self):
+        inputs = [i / 2048 for i in range(-2048, 2048)]
+        got, = self.evaluate('%r0 = call half @air.tanh.f16(half %x0)', [H], [H], [inputs], 'declare half @air.tanh.f16(half)', threads=64)
+        for x, y in zip(inputs, got):
+            want = math.tanh(x)
+            self.assertLessEqual(abs(y - want), 2.0 ** (max(math.frexp(want)[1], -13) - 11), x)
 
     def test_round_signed_zero(self):
         rows = [(-0.5,), (-0.25,), (-0.0,), (0.0,), (0.25,), (0.5,)]

@@ -114,10 +114,14 @@ nir_def *hyperbolicSine(nir_builder *b, nir_def *x, nir_def *e) {
 }
 nir_def *hyperbolicCosine(nir_builder *b, nir_def *e) { return nir_fmul_imm(b, nir_fadd(b, e, nir_frcp(b, e)), 0.5); }
 nir_def *hyperbolicTangent(nir_builder *b, nir_def *x) {
-    const double one = x->bit_size == 16 ? 5 : 9;      // where the result rounds to it
-    nir_def *bounded = nir_fclamp(b, x, like(b, x, -one), like(b, x, one)), *e = exponential(b, nir_fmul_imm(b, bounded, 2));
-    nir_def *far = nir_fdiv(b, nir_fadd_imm(b, e, -1), nir_fadd_imm(b, e, 1));
-    return nearZero(b, x, 0.25, {62.0 / 2835, -17.0 / 315, 2.0 / 15, -1.0 / 3, 1}, far);
+    if (x->bit_size == 16) return nir_f2f16_rtne(b, hyperbolicTangent(b, nir_f2f32(b, x)));
+    // exp(-2|x|) stays in [0, 1] even at infinity. Clamping x loses NaNs.
+    nir_def *e = nir_fexp2(b, nir_fmul_imm(b, nir_fabs(b, x), -2 * M_LOG2E));
+    nir_def *inverse = nir_frcp(b, nir_fadd_imm(b, e, 1));
+    nir_def *far = nir_copysign(b, nir_fadd_imm(b, nir_fmul_imm(b, inverse, 2), -1), x);
+    // Below a = atanh(1/2), 2/(1+e) - 1 loses precision. Interpolate tanh(sqrt(t))/sqrt(t)
+    // at t = a²(1 + cos(kπ/4))/2 for k = 0..4, including its limit 1 at zero.
+    return nearZero(b, x, std::atanh(0.5), {0.01633554389, -0.05263615314, 0.13320690446, -0.33332990344, 1}, far);
 }
 nir_def *inverseHyperbolicTangent(nir_builder *b, nir_def *x) {
     nir_def *far = nir_fmul_imm(b, logarithm(b, nir_fdiv(b, nir_fadd_imm(b, x, 1), nir_fsub_imm(b, 1, x))), 0.5);
@@ -215,6 +219,7 @@ nir_def *inverseHyperbolicCosine(nir_builder *b, nir_def *x) {
     return logarithmOfOneAnd(b, nir_fadd(b, more, nir_fmul(b, nir_fsqrt(b, more), nir_fsqrt(b, nir_fadd_imm(b, x, 1)))));
 }
 nir_def *exponentialLessOne(nir_builder *b, nir_def *x) {
+    if (x->bit_size == 16) return nir_f2f16_rtne(b, exponentialLessOne(b, nir_f2f32(b, x)));
     return nir_fmul(b, hyperbolicTangent(b, nir_fmul_imm(b, x, 0.5)), nir_fadd_imm(b, exponential(b, x), 1));
 }
 nir_def *exponentOf(nir_builder *b, nir_def *x) {

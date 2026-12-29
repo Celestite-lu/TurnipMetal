@@ -43,10 +43,10 @@ Fill in every section per CONTRIBUTING.en.md; write "N/A (one-line reason)" wher
 
 ## 性能对比 / Performance comparison
 
-<!-- • 改动 driver/、backend/、compiler/、kernel/、mesa/ 或两份接口的，贴出 `metal-bench --compare 修改前.bundle 修改后.bundle` 的输出，不能有变差的行；
+<!-- • 改动 driver/、backend/、compiler/、kernel/、mesa/ 或两份接口的，贴出 `metal-bench --compare before.txt after.txt` 的输出，不能有变差的行；
      • 以性能为目的的，再给出实际应用或场景的前后数据：指标、工具、条件，每组至少 5 次的中位数与范围，以及相关指标未变差的数据；
      • 不涉及上述目录的（文档、测试、工具），写“不适用”和原因。
-     • For a change of driver/, backend/, compiler/, kernel/, mesa/ or the two interfaces, paste the output of `metal-bench --compare BEFORE.bundle AFTER.bundle`, with no line that got worse;
+     • For a change of driver/, backend/, compiler/, kernel/, mesa/ or the two interfaces, paste the output of `metal-bench --compare before.txt after.txt`, with no line that got worse;
      • For a change made for performance, also a real application or scene before and after it: metric, tool, conditions, median and range of at least five runs per set, and related metrics shown not to regress;
      • Otherwise (documentation, tests, tools) write N/A with the reason. -->
 

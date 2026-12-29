@@ -2,6 +2,7 @@
 // Which lines of metal-bench differ between two drivers, from what several runs of each printed.
 #pragma once
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <map>
 #include <sstream>
@@ -12,6 +13,8 @@ class Comparison {
 public:
     // With seven runs each, chance puts every run of one driver behind every run of the other once in 3,432 comparisons.
     static constexpr int Runs = 7;
+    // Each driver is measured in a boot of its own, and two boots of one driver differ by some percent.
+    static constexpr double Margin = 0.08;
 
     // What one run of a driver (0: before, 1: after) printed: NAME, tab, median, tab, unit. A name that comes again in a run, as "clock"
     // does, is another line.
@@ -29,12 +32,22 @@ public:
         }
     }
 
+    // The runs of one driver, a blank line after each.
+    void addRuns(int driver, std::istream &printed) {
+        std::string run;
+        for (std::string row; std::getline(printed, row);) {
+            if (!row.empty()) run += row + "\n";
+            else if (!run.empty()) add(driver, run), run.clear();
+        }
+        if (!run.empty()) add(driver, run);
+    }
+
     struct Result {
         std::string text;
         int better = 0, worse = 0;
         bool complete = true;                              // every line came in every run
     };
-    // A line differs when each run of one driver is beyond every run of the other.
+    // A line differs when each run of one driver is beyond every run of the other, and the medians are further apart than Margin.
     Result result() {
         Result found;
         found.complete = !lines.empty();
@@ -49,10 +62,10 @@ public:
                 continue;
             }
             const bool up = after.front() > before.back(), down = after.back() < before.front();
-            if (!up && !down) continue;
+            const double old = before[Runs / 2], now = after[Runs / 2];
+            if ((!up && !down) || std::abs(now - old) <= old * Margin) continue;
             const bool gain = up == (line.unit == "GB/s");  // every other unit is a time
             (gain ? found.better : found.worse)++;
-            const double old = before[Runs / 2], now = after[Runs / 2];
             char row[320];
             snprintf(row, sizeof row, "%-58s %10.2f %10.2f %-4s %+7.1f%%  %s  (%.2f to %.2f, %.2f to %.2f)\n", line.name.c_str(), old, now,
                      line.unit.c_str(), (now / old - 1) * 100, gain ? "better" : "WORSE ", before.front(), before.back(), after.front(),

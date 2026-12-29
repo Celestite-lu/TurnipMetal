@@ -43,7 +43,7 @@ sudo apt install build-essential clang llvm-21-dev libdrm-dev meson ninja-build 
 - `metal-bench`（源码在 `bench`）：测量提交、编码、渲染通道、网格、内存和管线的耗时；
 - `metal-rays`（源码是 `bench/Rays.mm`）：测量加速结构和一幅光线追踪画面的耗时，并可把画面写成文件。
 
-后两个给出中位数、第 5 和第 95 百分位。加上 `--driver 某个.bundle`，它们会把那份驱动加载到自己的进程里，不影响系统正在用的驱动。
+后两个给出中位数、第 5 和第 95 百分位。
 
 新增的功能，或驱动新声称支持的功能，需要有对应的一致性用例和真机结果。
 
@@ -59,10 +59,11 @@ README 里的数据来自默认设置的一加平板 2 Pro。比较两份驱动�
 ### 比较两份驱动
 
 ```bash
-metal-bench --compare 修改前.bundle 修改后.bundle          # 全部
-metal-bench --compare 修改前.bundle 修改后.bundle memory   # 只比较这一节
+for i in 1 2 3 4 5 6 7; do metal-bench --plain; echo; done > before.txt   # 系统装的是修改前的驱动
+for i in 1 2 3 4 5 6 7; do metal-bench --plain; echo; done > after.txt    # 换成修改后的驱动
+metal-bench --compare before.txt after.txt
 ```
 
-两份驱动用同样的选项编译，在同一台设备上交替运行，各 7 次，发热和频率对两边的影响因此相同。只有一份驱动的每一次都比另一份的每一次差，才算这一行变差；同一份驱动和自己比较时，一行因偶然被判为变差的概率是 1/3432。输出列出有变化的行，写明两边的中位数和范围，最后一行是汇总；有任何一行变差时退出码为 1。`clock` 一行测量一段固定的运算，只有它变差，说明的是频率变了。
+两份驱动用同样的选项编译，先后装进同一台设备的系统，各自在重启后空闲时测量。macOS 编译着色器的服务不加载系统卷以外的驱动，只加载到测试程序里的驱动因此无法测量。换驱动不必改动已安装的系统：在 [onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos) 用 `tools/build --turnipmetal <目录>` 分别构建两份，再按它的构建文档“临时启动一个构建”一节各自启动。在 `--plain` 后写上某一节的名称，就只运行这一节。只有一份驱动的每一次都比另一份的每一次差，并且中位数相差超过 8%，才算这一行变差。输出列出有变化的行，写明两边的中位数和范围，最后一行是汇总；有任何一行变差时退出码为 1。`clock` 一行测量一段固定的运算，只有它变差，说明的是频率变了。
 
 改动驱动的 PR 和每个发布版本都要通过这项比较，见[参与贡献](../CONTRIBUTING.md#回归与性能)。

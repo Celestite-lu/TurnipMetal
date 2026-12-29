@@ -43,7 +43,7 @@ Three programs use the device's driver through the public Metal API. `tools/buil
 - `metal-bench`, from `bench`, times submissions, encoding, render passes, meshes, memory and pipelines;
 - `metal-rays`, from `bench/Rays.mm`, times acceleration structures and a ray traced picture, and can write the picture to a file.
 
-The two that measure print the median and the 5th and 95th percentiles. With `--driver SOME.bundle` all three load that driver into their own process and leave the system's alone.
+The two that measure print the median and the 5th and 95th percentiles.
 
 A feature that is new, or that the driver newly reports, needs its conformance case and the result from hardware.
 
@@ -59,10 +59,11 @@ The README's figures come from a OnePlus Pad 2 Pro with default settings. Two dr
 ### Comparing two drivers
 
 ```bash
-metal-bench --compare BEFORE.bundle AFTER.bundle          # everything
-metal-bench --compare BEFORE.bundle AFTER.bundle memory   # this section only
+for i in 1 2 3 4 5 6 7; do metal-bench --plain; echo; done > before.txt   # with the driver before the change installed
+for i in 1 2 3 4 5 6 7; do metal-bench --plain; echo; done > after.txt    # with the one after it
+metal-bench --compare before.txt after.txt
 ```
 
-Both drivers, built with the same options, run in turns on the same device, seven times each, so that heat and the clock reach both alike. A line got worse only when every run of one driver is worse than every run of the other; for a driver compared with itself, chance does that to a line once in 3,432 comparisons. The output lists the lines that differ, with both medians and ranges, and ends with a summary; the exit status is 1 when any line got worse. The line `clock` times a fixed piece of arithmetic: when it alone got worse, the clock moved.
+Each driver, built with the same options, is measured as the system's own, after a restart and at rest on the same device: macOS compiles shaders in a service that loads no driver from outside the system volume, so one that is only loaded into the program cannot be measured. The installed system need not be changed for that: build [onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos) with `tools/build --turnipmetal <directory>` once for each, and boot each as "Temporary boot of a build" in its build guide says. A section named after `--plain` runs alone. A line got worse only when every run of one driver is worse than every run of the other and the medians are more than 8% apart. The output lists the lines that differ, with both medians and ranges, and ends with a summary; the exit status is 1 when any line got worse. The line `clock` times a fixed piece of arithmetic: when it alone got worse, the clock moved.
 
 A pull request that changes the driver, and every release, has to pass this comparison; see [Contributing](../CONTRIBUTING.en.md#regression-and-performance).

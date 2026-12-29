@@ -34,8 +34,21 @@ int main() {
     EXPECT(wider.better == 1 && !wider.worse);
     EXPECT(compare(high, low, "GB/s").worse == 1);
 
+    EXPECT(!compare(std::vector<double>(7, 100), std::vector<double>(7, 107), "us").worse);   // what two boots of one driver can differ by
+    EXPECT(compare(std::vector<double>(7, 100), std::vector<double>(7, 109), "us").worse == 1);
+
     EXPECT(!compare(low, {8, 9, 10}, "us").complete);      // a run that lost the line proves nothing
     EXPECT(!Comparison().result().complete);
+
+    Comparison files;                                      // as the shell wrote them: a blank line after each run
+    for (int driver = 0; driver < 2; driver++) {
+        std::string printed;
+        for (int run = 0; run < Comparison::Runs; run++) printed += row("line", driver ? 9 : 5, "ms") + row("other", 5, "ms") + "\n";
+        std::istringstream file(printed);
+        files.addRuns(driver, file);
+    }
+    auto read = files.result();
+    EXPECT(read.complete && read.worse == 1 && !read.better && read.text.rfind("line ", 0) == 0);
 
     Comparison twice;                                      // the same name twice in a run: only the second one got worse
     for (int run = 0; run < Comparison::Runs; run++) {

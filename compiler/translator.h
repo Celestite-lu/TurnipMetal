@@ -118,7 +118,7 @@ public:
     Value load(nir_deref_instr *, llvm::Type *, unsigned access);
     void store(nir_deref_instr *, llvm::Type *, const Value &, unsigned access);
     void copy(const llvm::Value *to, const llvm::Value *from, const llvm::Value *bytes, unsigned toAlign, unsigned fromAlign, bool overlapping);
-    void fill(const llvm::Value *to, uint8_t byte, uint64_t bytes, unsigned align);
+    void fill(const llvm::Value *to, nir_def *byte, const llvm::Value *bytes, unsigned align);
     // Atomic operations on a cell of memory, all of which return what it held: one that makes a new value of that and x, and one that puts
     // next in the place of what is expected.
     nir_def *change(const llvm::Value *cell, llvm::Type *, llvm::AtomicRMWInst::BinOp, nir_def *x, llvm::AtomicOrdering = llvm::AtomicOrdering::Monotonic, unsigned access = atomicAccess);

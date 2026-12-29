@@ -9,7 +9,7 @@ import air
 import lab
 
 inf, nan = math.inf, math.nan
-F, H, I = 'float', 'half', 'i32'
+F, H, B, I = 'float', 'half', 'bfloat', 'i32'
 GENERAL = [0.0, -0.0, 0.1, -0.1, 0.5, 1.0, -1.0, 1.5, 2.5, -2.5, 3.75, -7.25, 100.0, 1e-4, 1000.5]
 UNIT = [0.0, -0.0, 0.1, -0.1, 0.25, -0.3, 0.5, -0.5, 0.75, -0.99, 1.0, -1.0, 1e-3]
 POSITIVE = [1e-4, 0.1, 0.5, 1.0, 1.5, 2.0, 10.0, 100.0, 1000.0]
@@ -76,6 +76,7 @@ UNARY = {
 CASES = {f'{prefix}{name}.f32': ([F], F, [(x,) for x in xs], f, tolerance) for name, (xs, f, tolerance) in UNARY.items() for prefix in ('', 'fast_')}
 CASES |= {f'{name}.f16': ([H], H, [(x,) for x in xs if abs(x) < 9 and (x == 0 or abs(x) > 1e-2) and x == x], f, 4e-3)
           for name, (xs, f, _) in UNARY.items() if name not in ('exp10', 'round', 'fract', 'tan', 'tanpi')}
+CASES |= {f'{name}.bf16': ([B], B, [(x,) for x in xs], f, 2**-7) for name, (xs, f, _) in UNARY.items() if name not in ('sinpi', 'tan')}
 CASES |= {
     'atan2.f32': ([F, F], F, pairs([0.0, 1.0, -1.0, 0.3, -5.0], [1.0, -1.0, 0.5, -4.0, 0.0]), math.atan2, 1e-6),
     'atan2pi.f32': ([F, F], F, pairs([0.0, 1.0, -5.0], [1.0, -1.0, 0.0]), lambda y, x: math.atan2(y, x) / math.pi, 1e-6),
@@ -94,6 +95,12 @@ CASES |= {
     'fmin3.f32': ([F, F, F], F, [(3, 1, 2), (1, 2, 3), (2, 3, 1)], min, 0), 'fmax3.f32': ([F, F, F], F, [(3, 1, 2), (1, 2, 3), (2, 3, 1)], max, 0),
     'fmedian3.f32': ([F, F, F], F, [(3, 1, 2), (1, 2, 3), (2, 3, 1), (1, 1, 5)], lambda *x: sorted(x)[1], 0),
     'clamp.f32': ([F, F, F], F, [(x, -1.0, 2.0) for x in GENERAL], clamp, 0),
+    'fma.bf16': ([B, B, B], B, [(1.0, 1.0, 3.0), (-2.0, 3.0, 7.0), (1e30, 1e-30, 1.0)], lambda x, y, z: x * y + z, 2**-7),
+    'fmin.bf16': ([B, B], B, pairs([1.0, -2.0, 1e38, nan], [0.5, 1e37]), lambda x, y: y if x != x else min(x, y), 0),
+    'fmax.bf16': ([B, B], B, pairs([1.0, -2.0, 1e38, nan], [0.5, 1e37]), lambda x, y: y if x != x else max(x, y), 0),
+    'clamp.bf16': ([B, B, B], B, [(x, -1.0, 2.0) for x in GENERAL + [1e38]], clamp, 0), 'ldexp.bf16': ([B, I], B, pairs([1.0, -0.75, 3.0], [0, 1, -3, 100]), math.ldexp, 0),
+    'dot.v3bf16': (['<3 x bfloat>'] * 2, B, [((1, 2, 3), (4, -5, 6))], lambda x, y: sum(a * b for a, b in zip(x, y)), 0),
+    'fmod.bf16': ([B, B], B, pairs([5.5, -5.5, 1e38, 7.0], [2.0, -2.0, 0.75, 3.0]), math.fmod, 0), 'fmod.v2bf16': (['<2 x bfloat>'] * 2, '<2 x bfloat>', [((5.5, 1e30), (2.0, 3.0))], lambda x, y: tuple(map(math.fmod, x, y)), 0),
     'mix.f32': ([F, F, F], F, [(1.0, 5.0, a) for a in (0.0, 0.25, 0.5, 1.0, 2.0)], lambda x, y, a: x + (y - x) * a, 1e-6),
     'fma.f32': ([F, F, F], F, [(1 + 2 ** -12, 1 - 2 ** -12, -1.0), (2.0, 3.0, 4.0)], lambda x, y, z: x * y + z, 0),
     'ldexp.f32': ([F, I], F, pairs([1.0, -0.75, 3.0], [0, 1, -3, 10]), math.ldexp, 0),
@@ -296,6 +303,19 @@ class Builtins(unittest.TestCase):
         self.assertEqual(greater[0], (1, 0))
         self.assertEqual(unordered[0], (0, 1))
         self.assertEqual(sums[1], (0x3f80, 0x3f82))
+
+    def test_bfloat_integers(self):
+        signed_, unsigned_, back, positive = self.evaluate('''%r0 = sitofp i32 %x0 to bfloat
+%r1 = uitofp i32 %x0 to bfloat
+%r2 = fptosi bfloat %r0 to i32
+%r3 = fptoui bfloat %r1 to i32''', [I], [B, B, I, I], [[5, -5, 1 << 20, 100]])
+        self.assertEqual((signed_, back), ([5.0, -5.0, 2.0**20, 100.0], [5, -5, 1 << 20, 100]))
+        self.assertEqual((unsigned_, positive), ([5.0, 2.0**32, 2.0**20, 100.0], [5, -1, 1 << 20, 100]))
+
+    def test_bfloat_negation(self):
+        # The bits of the constant, which is finite, are those of a half that is not a number.
+        got, = self.evaluate('%c = fneg bfloat 0xR7E01\n%d = bitcast bfloat %c to i16\n%r0 = add i16 %d, %x0', ['i16'], ['i16'], [[0]])
+        self.assertEqual(got, [0xfe01 - 0x10000])
 
     def test_arithmetic(self):
         self.check(CASES)
@@ -551,6 +571,22 @@ done:
             self.assertClose(s, math.sin(x), 1e-4, x)
             self.assertClose(c, math.cos(x), 1e-4, x)
 
+    def test_two_results_of_bfloat(self):
+        sine, cosine, whole, part, exponent, significand = self.evaluate('''%c = alloca bfloat
+%e = alloca i32
+%r0 = call bfloat @air.sincos.bf16(bfloat %x0, ptr %c)
+%r1 = load bfloat, ptr %c
+%r3 = call bfloat @air.fract.bf16(bfloat %x0, ptr %c)
+%r2 = load bfloat, ptr %c
+%r5 = call bfloat @air.frexp.bf16(bfloat %x0, ptr %e)
+%r4 = load i32, ptr %e''', [B], [B, B, B, B, I, B], [[2.5, -0.25, -1e-9]], '''declare bfloat @air.sincos.bf16(bfloat, ptr)
+declare bfloat @air.fract.bf16(bfloat, ptr)
+declare bfloat @air.frexp.bf16(bfloat, ptr)''')
+        for x, *got in zip([2.5, -0.25], sine, cosine):
+            self.assertClose(tuple(got), (math.sin(x), math.cos(x)), 2**-7, x)
+        self.assertEqual((whole, part), ([2.0, -1.0, -1.0], [0.5, 0.75, 1 - 2**-8]))
+        self.assertEqual((exponent[:2], significand[:2]), ([2, -1], [0.625, -0.5]))
+
     def test_whole_part_beside_the_fraction(self):
         part, whole = self.evaluate('%c = alloca float\n%r0 = call float @air.fract.f32(float %x0, ptr %c)\n%r1 = load float, ptr %c', [F], [F, F], [[2.75, -2.75]],
                                     'declare float @air.fract.f32(float, ptr)')
@@ -651,12 +687,14 @@ declare void @air.atomic.global.min.u.i64(ptr addrspace(1), i64, i32, i32, i1)
             'simd_shuffle_up.s.i32': ('i32', ', i16 1', lambda v, lane: v[max(lane - 1, 0)]),
             'quad_sum.s.i32': ('i32', '', lambda v, lane: sum(v[lane & ~3:(lane & ~3) + 4])), 'quad_broadcast.s.i32': ('i32', ', i16 3', lambda v, lane: v[lane | 3]),
             'quad_shuffle.s.i32': ('i32', ', i16 1', lambda v, lane: v[lane & ~3 | 1]), 'quad_shuffle_xor.s.i32': ('i32', ', i16 2', lambda v, lane: v[lane ^ 2]),
+            'simd_sum.bf16': (B, '', lambda v, lane: sum(v)), 'simd_max.bf16': (B, '', lambda v, lane: max(v)), 'simd_prefix_inclusive_sum.bf16': (B, '', lambda v, lane: sum(v[:lane + 1])),
+            'simd_shuffle_xor.bf16': (B, ', i16 1', lambda v, lane: v[lane ^ 1]), 'quad_max.bf16': (B, '', lambda v, lane: max(v[lane & ~3:(lane & ~3) + 4])),
             'quad_shuffle_rotate_down.s.i32': ('i32', ', i16 1', lambda v, lane: v[lane & ~3 | (lane + 1) & 3]),
         }
-        body = '%a = trunc i32 %lane to i16\n%b = add i16 %a, 0\n%r0 = add i32 %lane, 0\n'
+        body = '%a = trunc i32 %lane to i16\n%b = add i16 %a, 0\n%r0 = add i32 %lane, 0\n%y0 = sitofp i32 %x0 to bfloat\n'
         declarations, outputs = '', [I]
         for n, (name, (t, operand, _)) in enumerate(calls.items(), 1):
-            body += f'%r{n} = call {t} @air.{name}({t} %x0{operand})\n'
+            body += f'%r{n} = call {t} @air.{name}({t} %{"y" if t == B else "x"}0{operand})\n'
             declarations += f'declare {t} @air.{name}({t}{", i16" if operand else ""})\n'
             outputs.append(t)
         # Past the end of its segment of lanes, a shuffle takes the fill value.

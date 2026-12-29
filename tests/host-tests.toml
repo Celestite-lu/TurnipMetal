@@ -4,7 +4,7 @@
 # tools/test sets, or skips the test when it cannot. C and C++ tests build with -Wall -Wextra -Werror, AddressSanitizer and
 # UndefinedBehaviorSanitizer.
 
-# The kernel core on the GPU of tests/kernel/fake. A hardware driver runs the same cases on its rings: docs/PORTING.md.
+# The kernel core on the GPU of tests/kernel/fake. A hardware driver runs the same cases on its rings: docs/PORTING.en.md.
 [[test]]
 name = "kernel"
 paths = ["kernel/", "gpu_abi.h", "tests/kernel/"]

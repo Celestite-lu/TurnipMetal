@@ -1,33 +1,33 @@
 <!-- SPDX-License-Identifier: BSD-2-Clause-Patent -->
-# Contributing
+# 参与贡献
 
-[中文](CONTRIBUTING.zh-CN.md)
+[English](CONTRIBUTING.en.md)
 
-Ports to devices, chips and systems, new features of Metal, fixes and measurements are welcome. For anything that changes one of the two interfaces (`gpu_abi.h`, `shader_abi.h`) or `kernel/GpuHardware.h`, open an issue first.
+欢迎移植到新的设备、芯片和系统，欢迎补充 Metal 的功能、修复问题和提供实测数据。改动两份接口（`gpu_abi.h`、`shader_abi.h`）或 `kernel/GpuHardware.h` 之前，请先开 issue。
 
-## What a change has to keep
+## 改动要守住什么
 
-1. **A fault is fixed where it begins.** Name the documented behaviour, the register or the line of Mesa that the change makes us match. A delay, a retry or a special case for one application is not a fix.
-2. **One owner for each fact.** Do not keep a copy of what the kernel, Mesa or Metal.framework already knows.
-3. **The core knows no device.** Nothing in this repository names a board. What a chip needs of the kernel goes through `kernel/GpuHardware.h`, and what Mesa knows about chips stays in Mesa.
-4. **What is not supported fails.** The driver never claims a feature and approximates it, and has no switches at run time.
-5. **A change of Mesa is a patch** in `mesa/`, listed in `mesa/series`, small, and written so that upstream could take it. A patch with somebody else's work has an `Origin:` line with the repository and the commit.
-6. **The least code.** Delete what a change makes useless. A comment says what the code cannot: why, and where a number comes from.
+1. **在问题开始的地方修。** 写明改动让我们符合哪条文档、哪个寄存器或 Mesa 的哪一行。加延时、加重试、为某个应用开特例，都不算修复。
+2. **每个事实只由一处掌管。** 内核、Mesa 或 Metal.framework 已经知道的，不另存一份。
+3. **核心不认识具体设备。** 这个仓库里不出现机型。芯片对内核的要求走 `kernel/GpuHardware.h`，Mesa 掌握的芯片知识留在 Mesa。
+4. **不支持就报错。** 驱动不会声称支持某个功能却只做近似，也没有运行时开关。
+5. **对 Mesa 的改动是补丁**：放在 `mesa/`，列进 `mesa/series`，要小，写法以上游能接收为准。含有他人成果的补丁用 `Origin:` 一行写明仓库和提交。
+6. **代码最少。** 改动之后用不到的代码一并删掉。注释只写代码说不清的：为什么这样做，数字从哪里来。
 
-## What a change brings
+## 改动要带上什么
 
-- A test that fails without it: in `tests/`, or a conformance case when it takes a GPU.
-- For a feature, or anything the driver newly reports, the result of the conformance program on hardware, with the device and the version of the system. For speed, the figures before and after, measured the same way.
-- When `gpu_abi.h` changes in a way that a kernel and a driver built apart would not both understand, a higher `GpuAbiVersion`.
-- Documentation in both languages when the behaviour it describes changes.
+- 一个没有这次改动就会失败的测试：放在 `tests/`；需要 GPU 的写成一致性用例。
+- 新功能，或驱动新声称支持的内容，附上一致性程序的真机结果，写明设备和系统版本。涉及性能的，附上用同样方法测得的前后数据。
+- `gpu_abi.h` 的改动如果会让分别编译的内核和驱动无法互相理解，就提高 `GpuAbiVersion`。
+- 文档描述的行为变了，两种语言的文档都要改。
 
-## Before the pull request
+## 提交 PR 之前
 
 ```bash
 tools/build
 tools/test
 ```
 
-[Building](docs/BUILDING.md) and [Testing](docs/TESTING.md) say what they need. Pull requests go to `main`. One commit does one thing; its subject is `area: summary`, such as `driver: textures without the read usage can be sampled`, and its body says why. Say in the pull request what you tested, on which device, and whether an AI wrote part of it.
+需要的条件见[构建](docs/BUILDING.md)和[测试](docs/TESTING.md)。PR 提交到 `main`。一个提交只做一件事，标题写成 `area: summary`，例如 `driver: textures without the read usage can be sampled`，正文写原因。请在 PR 里说明测了什么、在哪台设备上测的，以及是否有一部分由 AI 编写。
 
-A new file has an SPDX line: MIT in `kernel/`, `tests/kernel/` and `mesa/`, BSD-2-Clause-Patent elsewhere. Imported files keep their own copyright and licence lines, and `NOTICE` names the source. Apple's files, such as SDKs, system libraries or shader libraries, never go into the repository, an issue or a pull request.
+新文件要有 SPDX 行：`kernel/`、`tests/kernel/` 和 `mesa/` 用 MIT，其他用 BSD-2-Clause-Patent。引入的文件保留原有的版权和许可行，并在 `NOTICE` 写明来源。Apple 的文件，例如 SDK、系统库和着色器库，不能放进仓库、issue 或 PR。

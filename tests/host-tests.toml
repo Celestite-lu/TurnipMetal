@@ -120,3 +120,8 @@ run = "python3 tests/backend/run.py"
 name = "build-trees"
 paths = ["tools/metal_backend.py", "tools/metal_compiler.py", "tests/build_trees.py", "tests/host-tests.toml"]
 run = "PYTHONDONTWRITEBYTECODE=1 python3 tests/build_trees.py"
+
+[[test]]
+name = "available"
+paths = ["tests/available.py", "tools/"]
+run = "PYTHONDONTWRITEBYTECODE=1 python3 tests/available.py"

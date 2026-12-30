@@ -16,7 +16,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 CONFORMANCE, BENCH = PROJECT / 'tests/conformance', PROJECT / 'bench'
 SDK = Path(os.environ.get('MACOS_SDK', '/macos-sdk'))
 CLANG = '/usr/lib/llvm-21/bin/clang++'
-LD = '/opt/apple-toolchain/bin/aarch64-apple-darwin-ld'
+LD = '/opt/apple-toolchain/bin/aarch64-apple-macos-ld'
 FRAMEWORKS = ('CoreGraphics', 'CoreVideo', 'Foundation', 'ImageIO', 'IOKit', 'IOSurface', 'Metal', 'QuartzCore')
 PROGRAMS = {
     'metal-conformance': sorted(f for d in (CONFORMANCE, CONFORMANCE / 'cases') for f in d.iterdir() if f.suffix in ('.mm', '.cpp')),

@@ -16,7 +16,7 @@ import subprocess
 PROJECT = Path(__file__).resolve().parents[1]
 SDK = Path(os.environ.get('MACOS_SDK', '/macos-sdk'))
 LLVM = Path('/usr/lib/llvm-21/bin')
-LD = '/opt/apple-toolchain/bin/aarch64-apple-darwin-ld'
+LD = '/opt/apple-toolchain/bin/aarch64-apple-macos-ld'
 DEPLOYMENT, SDK_VERSION = '26.0', '26.1'
 PRINCIPAL = '_OBJC_CLASS_$_TurnipMetalDevice'
 

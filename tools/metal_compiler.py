@@ -16,7 +16,7 @@ ROOT = Path('/build/compiler')
 TURNIP = Path('/build/backend/compiler')
 SOURCES = Path(__file__).resolve().parents[1] / 'compiler'
 LLVM = Path('/usr/lib/llvm-21/bin')
-LINKER = '/opt/apple-toolchain/bin/aarch64-apple-darwin-ld'
+LINKER = '/opt/apple-toolchain/bin/aarch64-apple-macos-ld'
 LLVM_LIBRARIES = ('BitReader', 'ScalarOpts', 'TransformUtils', 'Analysis', 'ProfileData', 'Core', 'Remarks', 'BitstreamReader', 'BinaryFormat', 'TargetParser', 'Support', 'Demangle')
 WARNINGS = ('-Wall', '-Werror')
 

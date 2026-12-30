@@ -279,6 +279,34 @@ class DepthTests(unittest.TestCase):
             draw(corners(), shade.replace('}}}', '}}, !"early_fragment_tests"}') if early else shade, [target], buffers={0: memory.address}, depth=depth, depth_compare=never)
             self.assertEqual(1 - early, memory.bytes()[0])
 
+    def test_coverage_behind_the_tests(self):
+        """In front of the second triangle lies one that covers some samples of the pixels along its edge. Where the software driver clips
+        a triangle, it draws two."""
+        def triangle(z, corner='3.0'):
+            body = f'%q = insertelement <4 x float> %p, float {z}, i32 2\n%r1 = insertvalue <{{ <4 x float> }}> %r0, <4 x float> %q, 0\nret <{{ <4 x float> }}> %r1'
+            return VERTEX.replace('3.0', corner).format(types='<4 x float>', parameters='', body=body, outputs='')
+        def masks(vertex, compare, how=''):
+            memory = lab.Buffer(bytes(4 * SIZE * SIZE))
+            shade = fragment(f'''%at = fptoui <4 x float> %position to <4 x i32>
+%x = extractelement <4 x i32> %at, i32 0
+%y = extractelement <4 x i32> %at, i32 1
+%row = mul i32 %y, {SIZE}
+%n = add i32 %row, %x
+%to = getelementptr i32, ptr addrspace(1) %b, i32 %n
+%was = call i32 @air.atomic.global.or.u.i32(ptr addrspace(1) %to, i32 %mask, i32 0, i32 2, i1 true)
+ret <4 x float> zeroinitializer''', [('<4 x float> %position', '!"air.position"'), ('i32 %mask', '!"air.sample_mask_in"' + how),
+                                     ('ptr addrspace(1) %b', '!"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write"')],
+                             declarations='declare i32 @air.atomic.global.or.u.i32(ptr addrspace(1), i32, i32, i32, i1)')
+            draw(vertex, shade.replace('}}}', '}}, !"early_fragment_tests"}'), [target], buffers={0: memory.address}, depth=depth, depth_compare=compare)
+            return struct.unpack(f'<{SIZE * SIZE}I', memory.bytes())
+        heap = lab.Heap()
+        target, depth = Target(heap, samples=4), heap.texture(1, D32F, 4, SIZE, SIZE, samples=4)
+        less, always = 1, 7
+        self.assertEqual({15}, set(masks(triangle('1.0'), always)))
+        front = masks(triangle('0.25', '0.75'), always)
+        self.assertTrue(set(front) - {0, 15})
+        self.assertEqual([15 & ~mask for mask in front], list(masks(triangle('0.5'), less, ', !"air.post_depth_coverage"')))
+
 
 class Attachments(unittest.TestCase):
     def test_a_function_reads_what_the_attachments_hold(self):

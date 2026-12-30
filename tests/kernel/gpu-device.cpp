@@ -254,10 +254,10 @@ static void surfaces()
     rig.settle();
     CHECK(pages.wired==1 && ram.at(rig.reach(in_a.iova,true))==pages.bytes+Page+0x100);
     CHECK(!rig.reach(in_a.iova+4*Page));
-    for(int i=0;i<4;++i) {rig.device.tick();rig.settle();}
+    rig.squeeze();
     CHECK(pages.wired==1);
     rig.run();
-    for(int i=0;i<3;++i) {rig.device.tick();rig.settle();}
+    rig.squeeze();
     CHECK(!pages.wired && !rig.reach(in_a.iova) && rig.device.wiredBytes()==Page);
     b.submit(b.queue().handle,{{b.ib(2)},{{in_b.handle,GpuSurfaceRead,0}}});
     rig.settle();
@@ -267,7 +267,7 @@ static void surfaces()
     s->memory->setPurgeable(kIOMemoryPurgeableEmpty,&before);
     rig.run();
     CHECK(pages.physical[1]);
-    for(int i=0;i<3;++i) {rig.device.tick();rig.settle();}
+    rig.squeeze();
     CHECK(!pages.physical[1]);
     CHECK(!rig.device.closeHandle(a.c,in_a.handle));
     rig.settle();
@@ -296,17 +296,17 @@ static void surfacePages()
     CHECK(!rig.reach(s.iova+3*Page));
     /* A job that comes while the sweeper gives the pages back gets them again. */
     pages.unwired=[&] {a.submit(q.handle,{{a.ib(3)},uses});CHECK(!rig.onRing());};
-    for(int i=0;i<3;++i) {rig.device.tick();rig.settle();}
+    rig.squeeze();
     CHECK(!pages.unwired && pages.wired==1 && rig.onRing()==1);
     rig.run();
     CHECK((rig.ran==Tags{2,1,3}) && !a.slot(q.fault_slot));
-    for(int i=0;i<3;++i) {rig.device.tick();rig.settle();}
+    rig.squeeze();
     CHECK(!pages.wired);
     /* Pages that cannot be had fail the jobs that need them and nothing else. */
     Pages &others=*Rig::surface(8,Page,{&a.task})->memory->pages;
     const auto other=a.import(8);
     rig.settle();
-    for(int i=0;i<3;++i) {rig.device.tick();rig.settle();}
+    rig.squeeze();
     pages.refused=true;
     a.submit(q.handle,{{a.ib(4)},{uses[0],{other.handle,GpuSurfaceRead,0}}});
     CHECK(!pages.wired && !others.wired);
@@ -318,11 +318,89 @@ static void surfacePages()
     rig.run();
     CHECK(rig.ran.back()==6 && a.slot(q.fault_slot)==3);
     /* The program goes before they came. */
-    for(int i=0;i<3;++i) {rig.device.tick();rig.settle();}
+    rig.squeeze();
     a.submit(q.handle,{{a.ib(7)},uses});
     a.quit();
     rig.run();
     CHECK(rig.ran.back()==6 && !pages.wired && !Rig::surfaces()[7]->references);
+}
+
+/* To wire a large surface again takes milliseconds: one that no job names keeps its pages until the memory is needed. */
+static void idleSurfaces()
+{
+    constexpr uint64_t Large=UINT64_C(1)<<20;
+    Rig rig(4*Large+16*Page);
+    Client a(rig,"a");
+    IOSurface *surfaces[3];
+    const Pages *pages[3];
+    GpuBoCreated bo[3];
+    for(unsigned i=0;i<3;++i) {
+        surfaces[i]=Rig::surface(i+1,Large,{&a.task});
+        pages[i]=surfaces[i]->memory->pages.get();
+        bo[i]=a.import(i+1);
+    }
+    const auto q=a.queue();
+    const GpuIb ib=a.ib(1);
+    const auto use=[&](std::initializer_list<unsigned> which) {
+        for(unsigned i:which) {a.submit(q.handle,{{ib},{{bo[i].handle,GpuSurfaceWrite,0}}});rig.run();}
+    };
+    const auto wired=[&](std::initializer_list<unsigned> which) {
+        unsigned want=0,has=0;
+        for(unsigned i:which)want|=1u<<i;
+        for(unsigned i=0;i<3;++i)has|=unsigned(pages[i]->wired)<<i;
+        return has==want && rig.device.wiredBytes()==which.size()*Large+Page;
+    };
+    use({1,2,0});
+    rig.ticks(100);
+    CHECK(wired({0,1,2}));
+    /* What was used last stays longest, and what was used since the last tick stays. */
+    surfaces[1]->memory->pages->unwired=[] {HostMemoryShort(false);};
+    HostMemoryShort(true);
+    rig.settle();
+    rig.ticks(1);
+    CHECK(wired({0,2}));
+    HostMemoryShort(true);
+    for(int i=0;i<4;++i) {use({0});rig.ticks(1);}
+    CHECK(wired({0}));
+    HostMemoryShort(false);
+    /* Memory for something else: no more goes than it takes, and nothing for what cannot be had. */
+    use({2,1,0});
+    GpuBoCreated more{},large{};
+    CHECK(!a.create(&more,{0,2*Large,GpuBoNew,0}));
+    CHECK(pages[0]->wired && pages[1]->wired && !pages[2]->wired);
+    CHECK(a.create(&large,{0,5*Large,GpuBoNew,0})==kIOReturnNoResources && pages[0]->wired && pages[1]->wired);
+    use({2});
+    CHECK(pages[0]->wired && !pages[1]->wired && pages[2]->wired && !a.slot(q.fault_slot));
+    CHECK(!rig.device.closeHandle(a.c,more.handle));
+    rig.settle();
+    /* Its owner can do without what is in it, and then not. */
+    use({1});
+    surfaces[1]->setPurgeable(IOSurface::Volatile);
+    surfaces[2]->setPurgeable(IOSurface::Empty);
+    surfaces[2]->setPurgeable(IOSurface::KeepCurrent);
+    surfaces[2]->setPurgeable(IOSurface::NonVolatile);
+    surfaces[0]->setPurgeable(IOSurface::Volatile);
+    surfaces[0]->setPurgeable(IOSurface::NonVolatile);
+    rig.ticks(3);
+    CHECK(wired({0,2}));
+    for(const auto &b:bo)CHECK(!rig.device.closeHandle(a.c,b.handle));
+    rig.settle();
+    CHECK(wired({}));
+}
+
+/* The render server's surfaces get their pages before those that programs asked for earlier. */
+static void renderServerFirst()
+{
+    Rig rig;
+    Client app(rig,"app"),server(rig,"server",true);
+    const Pages *pages[4];
+    for(unsigned i=0;i<4;++i)pages[i]=Rig::surface(i+1,Page,{&app.task,&server.task})->memory->pages.get();
+    Pages::wirings.clear();
+    for(uint32_t id:{1u,2u,3u})app.import(id);
+    server.import(4);
+    server.import(3);                                  /* the app's, on the screen */
+    rig.settle();
+    CHECK((Pages::wirings==std::vector<const Pages *>{pages[3],pages[2],pages[0],pages[1]}));
 }
 
 static void order()
@@ -509,7 +587,7 @@ static void surfacePurge()
     for(const bool wired:{true,false})for(const auto ask:{IOSurface::KeepCurrent,IOSurface::NonVolatile}) {
         a.submit(q.handle,{{a.ib(1)},writes});
         rig.run();
-        for(int i=0;!wired && i<3;++i) {rig.device.tick();rig.settle();}
+        if(!wired)rig.squeeze();
         CHECK(s->setPurgeable(IOSurface::Volatile)==IOSurface::NonVolatile && s->setPurgeable(IOSurface::KeepCurrent)==IOSurface::Volatile);
         s->setPurgeable(IOSurface::Empty);
         CHECK(s->setPurgeable(ask)==IOSurface::Empty);
@@ -680,7 +758,7 @@ static void limits()
     for(GpuRange &range:taken)rig.space.release(&range);
     CHECK(!app.create(&b,{0,Page,GpuBoNew,GpuBoUnbacked}));
     rig.settle();
-    for(int i=0;i<4;++i) {rig.device.tick();rig.settle();}
+    rig.squeeze();
     CHECK(!rig.device.wiredBytes());
     /* Surfaces count like buffers: what goes over the app's part fails its job, and the server's part stays the server's. */
     Client wide(rig,"wide");
@@ -690,8 +768,9 @@ static void limits()
     const auto one=wide.import(1),two=wide.import(2);
     const auto q=wide.queue();
     rig.settle();
-    CHECK(first.wired==1 && !second.wired);
+    CHECK(!first.wired && second.wired==1);            /* no job names the first */
     wide.submit(q.handle,{{wide.ib(1)},{{one.handle,GpuSurfaceRead,0}}});
+    rig.run();
     wide.submit(q.handle,{{wide.ib(2)},{{one.handle,GpuSurfaceRead,0},{two.handle,GpuSurfaceRead,0}}});
     rig.run();
     CHECK(rig.ran==Tags{1} && wide.slot(q.fault_slot)==2 && wide.slot(q.value_slot)==2);
@@ -700,7 +779,7 @@ static void limits()
     server.submit(sq.handle,{{server.ib(3)},{{mine.handle,GpuSurfaceRead,0}}});
     rig.run();
     CHECK((rig.ran==Tags{1,3}) && shown.wired==1);
-    for(int i=0;i<4;++i) {rig.device.tick();rig.settle();}
+    rig.squeeze();
     CHECK(rig.device.wiredBytes()==3*Page);
     /* Jobs that wait for ever: a program gets no more than so many. */
     const auto never=wide.event();
@@ -999,23 +1078,22 @@ static void endless()
     Rig rig;
     Client a(rig,"a"),b(rig,"b"),server(rig,"server",true);
     const auto aq=a.queue(),bq=b.queue(),sq=server.queue();
-    const auto ticks=[&](unsigned n) {while(n--) {rig.device.tick();rig.settle();}};
     rig.lasts[1]=20000000;
     a.submit(aq.handle,{{a.ib(1)}});
     CHECK(!rig.step());
-    ticks(1);
+    rig.ticks(1);
     CHECK(rig.onRing()==1);
-    ticks(1);
+    rig.ticks(1);
     CHECK(rig.onRing(GpuRings::Desktop)==1);
     rig.work();
     CHECK(rig.ran==Tags{1} && !rig.ring_failures);
-    ticks(3);
+    rig.ticks(3);
     CHECK(!rig.onRing());
 
     rig.hang_at=2;
     a.submit(aq.handle,{{a.ib(2)}});
     rig.run();
-    ticks(2);
+    rig.ticks(2);
     CHECK(!rig.step());
     rig.recover(true);
     CHECK(a.slot(aq.fault_slot)==2 && !rig.onRing());
@@ -1024,7 +1102,7 @@ static void endless()
     rig.hang_at=3;
     server.submit(sq.handle,{{server.ib(3)}});
     rig.run();
-    ticks(2);
+    rig.ticks(2);
     CHECK(!rig.step());
     rig.recover(true);
     CHECK(server.slot(sq.fault_slot)==1);
@@ -1040,11 +1118,11 @@ static void endless()
     rig.work(20000000);
     CHECK(rig.onRing()==2);
     b.quit();
-    ticks(3);
+    rig.ticks(3);
     CHECK(!rig.ring_failures && rig.onRing()==2);
     rig.work(400000000);
     CHECK(rig.ran==Tags{5} && rig.onRing()==1);
-    ticks(2);
+    rig.ticks(2);
     CHECK(rig.ring_failures==1);
     a.submit(aq.handle,{{a.ib(6)}});
     CHECK(rig.onRing()==1);
@@ -1190,7 +1268,7 @@ static void clocks()
 int main()
 {
     std::setvbuf(stdout,nullptr,_IONBF,0);
-    memory();closing();imports();budget();idleOrder();youngerThanAWait();purgeable();purgeRace();closedInTheSweep();surfaces();surfacePages();
+    memory();closing();imports();budget();idleOrder();youngerThanAWait();purgeable();purgeRace();closedInTheSweep();surfaces();surfacePages();idleSurfaces();renderServerFirst();
     order();surfaceOrder();promises();governor();limits();fairness();desktop();awaited();across();zeros();cpuLocks();surfacePurge();
     waiting();polledFence();sharedEvents();dying();
     recoveryOfQueues();skippedWriter();recoveryLimits();recovery();recoveryOfBoth();endless();lostWriters();asleep();recovering();refusals();clocks();

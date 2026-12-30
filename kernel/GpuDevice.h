@@ -62,11 +62,23 @@ struct GpuSurface {
     uint32_t handles=0,jobs=0;                         /* unfinished jobs that name it, and one while its pages are Asked or Leaving */
     GpuSurfacePages pages=GpuSurfacePages::Cold;
     bool for_render_server=false;                      /* it asked for them, too */
+    bool purgeable=false;                              /* its owner can do without what is in it */
     uint32_t idle_since=0;                             /* the tick its last job ended in */
     uint64_t asked=0;                                  /* when its pages were asked for */
-    GpuSurface *next_asked=nullptr;
+    GpuSurface *next_listed=nullptr,**listed_at=nullptr;   /* listed_at: what points here on the GpuSurfaceList it is on */
     GpuMoment written;                                 /* the newest write in the line, by any process */
     GpuSurface *next=nullptr;
+};
+/* In the order they were added. */
+struct GpuSurfaceList {
+    GpuSurface *first=nullptr,**last=&first;
+    void add(GpuSurface *s) {s->next_listed=nullptr;s->listed_at=last;*last=s;last=&s->next_listed;}
+    void remove(GpuSurface *s)
+    {
+        *s->listed_at=s->next_listed;
+        (s->next_listed?s->next_listed->listed_at:last)=s->listed_at;
+        s->listed_at=nullptr;
+    }
 };
 struct GpuHandleEntry {
     enum Kind : uint8_t {None,Buffer,Surface,Queue,Event} kind=None;
@@ -135,13 +147,15 @@ public:
     /* For the other drivers: returns once the GPU's last write of the surface, of those submitted by now, is done. surface: or
      * its watch. run becomes that write's when it ended later than the run there. */
     IOReturn waitSurface(const void *surface,uint64_t deadline,GpuRun *run);
+    /* The owner makes a surface purgeable, or wants what is in it to stay. */
+    void surfacePurgeable(const void *watch,bool purgeable);
 
     /* The fence interrupt. */
     void completed() {if(started_)scheduler_.complete();}
     /* Soon after it, on a thread: references go, waiting jobs get their turn. */
     void retired();
-    /* About once a second: surfaces nothing used since the last tick give their pages back, a lost interrupt is made good, and a job that
-     * never ends is found. */
+    /* About once a second, whether the GPU sleeps or not: when the system is short of memory, surfaces nothing used since the last tick give
+     * their pages back; a lost interrupt is made good, and a job that never ends is found. */
     void tick();
 
     /* A recovery, in this order; the GPU stops between halt and rewind. */
@@ -168,7 +182,8 @@ private:
     GpuCall *sweeper_=nullptr,*worker_=nullptr,*binder_=nullptr;
     GpuConnection *connections_=nullptr;
     GpuSurface *surfaces_=nullptr;
-    GpuSurface *asked_=nullptr,**asked_last_=&asked_;  /* in the order they were asked for */
+    GpuSurfaceList asked_[2];                          /* whose pages are to be wired: programs' and, before them, the render server's */
+    GpuSurfaceList idle_[2];                           /* wired ones no job names, the least recently used first; [true]: the purgeable ones */
     GpuTimes submits_,arrivals_;                       /* of a submission's call; from asking for a surface's pages until they are the GPU's */
     uint32_t longest_[3]={};                           /* the longest submission's parts, us: its place in the line, the marks, the ring */
     uint32_t next_id_=1,ticks_=0,probed_=0,faults_=0;
@@ -200,7 +215,10 @@ private:
     void assign(GpuBuffer *sparse,const GpuBindRange &,GpuBuffer *memory);
     void destroy(GpuBuffer *);
     IOReturn importSurface(GpuConnection *,void *task,uint32_t id,GpuBoCreated *);
+    GpuSurface *surfaceLocked(const void *surface) const;   /* by its IOSurface or its watch, or null */
     void askLocked(GpuSurface *,bool render_server);
+    void useLocked(GpuSurface *);                      /* one more job names it */
+    void leaveLocked(GpuSurface *);                    /* and one less */
     IOReturn pin(GpuSurface *);
     void unpin(GpuSurface *);
     void destroy(GpuSurface *);
@@ -221,7 +239,7 @@ private:
     void drive();
     void work();
     void rebind();
-    bool giveBack();
+    bool giveBack(bool needed);
     void sweep();
     void probe();
     IOReturn waitMoment(const GpuMoment &,uint64_t deadline,GpuRun *run);

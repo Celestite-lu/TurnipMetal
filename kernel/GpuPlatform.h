@@ -52,6 +52,14 @@ static inline void GpuSleepUs(uint32_t microseconds)
     if(microseconds%1000)IODelay(microseconds%1000);
 }
 static inline void GpuDelayUs(uint32_t microseconds) {IODelay(microseconds);}
+/* Whether the system is short of memory: at any level above kVMPressureNormal, 0, at which it asks programs, too, to give some back
+ * (osfmk/vm/vm_pageout.c, exported by Mach.exports; the SDK has no header for it). */
+extern "C" kern_return_t mach_vm_pressure_level_monitor(boolean_t wait_for_pressure,unsigned int *pressure_level);
+static inline bool GpuMemoryShort(void)
+{
+    unsigned int level=0;
+    return mach_vm_pressure_level_monitor(false,&level)==KERN_SUCCESS && level;
+}
 
 /* GpuMutex may be held across a sleep; GpuSpin is what an interrupt takes. init() allocates them: the driver's objects are static and the
  * kernel has no allocator when their constructors run. */
@@ -87,6 +95,7 @@ bool GpuCallEnterDelayed(GpuCall *call,uint64_t deadline);
 bool GpuCallCancel(GpuCall *call);
 void GpuSleepUs(uint32_t microseconds);
 void GpuDelayUs(uint32_t microseconds);
+bool GpuMemoryShort(void);
 /* A test's, called whenever a mutex was let go of. Set while no other thread runs. */
 inline std::function<void(const void *mutex)> HostUnlocked;
 class GpuMutex {

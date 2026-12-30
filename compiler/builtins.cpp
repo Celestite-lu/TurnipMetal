@@ -425,20 +425,20 @@ mesa_scope memoryScope(uint64_t scope) {
 }
 
 // The operands are flags and scope, with the memory order between them since AIR 2.9; scope 4 is the simdgroup.
-// OpenCL hands on its own flags, with global and local memory the other way round and not always constant: it gets all memories.
+// OpenCL hands on its own flags, with global and local memory the other way round: it gets all memories. Its functions take what they hand on
+// as arguments too, so what is not constant here counts as the widest.
 Value barrier(const Call &c) {
     const bool ordered = c.count() == 3;
-    const uint64_t scope = c.immediate(ordered ? 2 : 1);
-    const bool simdgroup = ordered ? c.name.starts_with("simdgroup") : scope == 4;
-    auto modes = memories(c, ordered ? c.immediate(0) : 1 | 2 | 4);
-    nir_barrier(c.b(), .execution_scope = simdgroup ? SCOPE_SUBGROUP : SCOPE_WORKGROUP, .memory_scope = modes ? memoryScope(scope) : SCOPE_NONE,
+    const auto scope = c.constant(ordered ? 2 : 1);
+    const bool simdgroup = c.name.starts_with("simdgroup") || (!ordered && scope == 4);
+    auto modes = memories(c, ordered ? c.constant(0).value_or(1 | 2 | 4) : 1 | 2 | 4);
+    nir_barrier(c.b(), .execution_scope = simdgroup ? SCOPE_SUBGROUP : SCOPE_WORKGROUP, .memory_scope = modes ? memoryScope(scope.value_or(2)) : SCOPE_NONE,
                 .memory_semantics = modes ? NIR_MEMORY_ACQ_REL : nir_memory_semantics(0), .memory_modes = modes);
     return {};
 }
 Value fence(const Call &c) {
-    auto *flags = dyn_cast<llvm::ConstantInt>(c.operand(0));                // OpenCL's may be a variable here too
-    if (auto modes = memories(c, flags ? flags->getZExtValue() : 1 | 2 | 4); modes && c.immediate(1))
-        nir_barrier(c.b(), .execution_scope = SCOPE_NONE, .memory_scope = memoryScope(c.immediate(2)), .memory_semantics = NIR_MEMORY_ACQ_REL, .memory_modes = modes);
+    if (auto modes = memories(c, c.constant(0).value_or(1 | 2 | 4)); modes && c.constant(1).value_or(1))
+        nir_barrier(c.b(), .execution_scope = SCOPE_NONE, .memory_scope = memoryScope(c.constant(2).value_or(2)), .memory_semantics = NIR_MEMORY_ACQ_REL, .memory_modes = modes);
     return {};
 }
 Value fenceTexture(const Call &c) {

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: BSD-2-Clause-Patent
 """Every family of AIR's arithmetic, conversion and simdgroup functions, run and compared with values worked out here."""
+import itertools
 import math
 import random
 import struct
@@ -763,24 +764,31 @@ declare bfloat @air.frexp.bf16(bfloat, ptr)''')
         self.assertEqual([places, places], [[tuple(p) for p in column] for column in got])
 
     def test_barrier_of_opencl(self):
-        """Its flags may be a variable, and a fence swaps the two of them."""
+        """Its flags, order and scope may be variables, and a fence swaps the two flags."""
         got, = self.evaluate("""call void @air.wg.barrier(i32 %x0, i32 1)
 %two = trunc i32 %x0 to i2
 %swapped = call i2 @llvm.bitreverse.i2(i2 %two)
 %r0 = zext i2 %swapped to i32
-call void @air.atomic.fence(i32 %r0, i32 4, i32 1)""", [I], [I], [[1, 2, 3, 4]],
+call void @air.atomic.fence(i32 %r0, i32 4, i32 1)
+call void @air.wg.barrier(i32 %x0, i32 %x0)
+call void @air.atomic.fence(i32 %r0, i32 %x0, i32 %x0)""", [I], [I], [[1, 2, 3, 4]],
                              'declare void @air.wg.barrier(i32, i32)\ndeclare i2 @llvm.bitreverse.i2(i2)\ndeclare void @air.atomic.fence(i32, i32, i32)')
         self.assertEqual([2, 1, 3, 0], got)
 
     def test_barrier_scopes(self):
-        """A barrier wider than a threadgroup also empties the cache of the thread's core, which is one more instruction."""
+        """A barrier wider than a threadgroup also empties the cache of the thread's core, which is one more instruction. OpenCL's may have a
+        variable for a scope, and is as wide as they get then."""
         def size(function, operands, scope):
             barrier = f'call void @air.{function}({"i32 1, " * operands}i32 {scope})\n'
             body = ''.join(f'store volatile i32 {n}, ptr addrspace(1) %p1\n{barrier}' for n in range(64)) + '%r0 = add i32 %x0, 0'
             return lab.compile(air.assemble(air.kernel(body, [I], [I], f'declare void @air.{function}({"i32, " * operands}i32)')), lab.COMPUTE)[1].codeBytes[0]
-        for function, operands in (('wg.barrier', 1), ('wg.barrier', 2), ('simdgroup.barrier', 2), ('atomic.fence', 2)):
+        for function, operands in (('wg.barrier', 1), ('wg.barrier', 2), ('simdgroup.barrier', 1), ('simdgroup.barrier', 2), ('atomic.fence', 2)):
             with self.subTest(function, operands=operands):
                 self.assertGreater(min(size(function, operands, scope) for scope in (2, 3, 5)), max(size(function, operands, scope) for scope in (0, 1, 4)))
+                self.assertEqual(size(function, operands, 2), size(function, operands, '%x0'))
+        for operands, scope in itertools.product((1, 2), (1, 2, '%x0')):
+            with self.subTest('A simdgroup does not wait for the others', operands=operands, scope=scope):
+                self.assertLess(size('simdgroup.barrier', operands, scope), size('wg.barrier', operands, scope))
 
     def test_inline_assembly(self):
         """Chromium has an empty statement in each of its loops."""

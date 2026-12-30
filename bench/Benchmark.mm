@@ -653,7 +653,7 @@ void meshes() {
     });
 }
 
-// ---- memory: how fast the CPU and the GPU reach a large buffer in each storage mode
+// ---- memory: how fast the CPU and the GPU reach a large buffer in each storage mode, and what memory for one command buffer costs
 
 void memory() {
     constexpr NSUInteger bytes = 128 << 20;
@@ -700,6 +700,35 @@ void memory() {
         gpuWrites.print(name + ": GPU writes", 1e-9, "GB/s");
         if (!(mode.options & MTLResourceStorageModePrivate)) cpuReads.print(name + ": CPU reads what it wrote", 1e-9, "GB/s");
     }
+
+    const auto forOneCommandBuffer = [](const char *name, void (^use)(id<MTLCommandBuffer>)) {
+        Samples took;
+        for (int i = 0; i < 110; i++) {
+            const double began = now();
+            @autoreleasepool {
+                id<MTLCommandBuffer> commands = [queue commandBuffer];
+                use(commands);
+                finish(commands);
+            }
+            if (i >= 10) took.add(now() - began);
+        }
+        took.print(name, 1e3, "ms");
+    };
+    forOneCommandBuffer("a 2048x2048 texture, made, cleared and let go", ^(id<MTLCommandBuffer> commands) {
+        MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+        pass.colorAttachments[0].texture = image(2048, 2048);
+        pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+        pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+        [[commands renderCommandEncoderWithDescriptor:pass] endEncoding];
+    });
+    id<MTLBuffer> to = buffer(1 << 20);
+    forOneCommandBuffer("a buffer of 1 MiB, made, filled, copied and let go", ^(id<MTLCommandBuffer> commands) {
+        id<MTLBuffer> from = buffer(1 << 20);
+        memset(from.contents, 1, 1 << 20);
+        id<MTLBlitCommandEncoder> encoder = [commands blitCommandEncoder];
+        [encoder copyFromBuffer:from sourceOffset:0 toBuffer:to destinationOffset:0 size:1 << 20];
+        [encoder endEncoding];
+    });
 }
 
 // ---- pipelines: compiled for the first time, again in this process, and again in another one; and many at once

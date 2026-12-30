@@ -28,6 +28,8 @@ struct Info {
 const Info &info(MTLPixelFormat);
 // Eight samples of an attachment at most have 512 bits, as tu_formats.cc says.
 inline bool takesSamples(const Info &format, NSUInteger samples) { return samples < 8 || format.blockBytes <= 8; }
+// 16 bits of more than two components, which this GPU's compute functions do not write, as tu_formats.cc says.
+inline bool isPacked(const Info &format) { return format.format >= VK_FORMAT_R4G4B4A4_UNORM_PACK16 && format.format <= VK_FORMAT_A1R5G5B5_UNORM_PACK16; }
 MTLPixelFormat twin(MTLPixelFormat);                   // the same texels with the other transfer function, linear or sRGB; or itself
 
 // How a surface holds a format whose texels are codes, see shader::TextureCodes, or none for one that holds colours.

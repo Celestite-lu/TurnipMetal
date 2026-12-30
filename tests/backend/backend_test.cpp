@@ -1644,7 +1644,7 @@ static Launch launch(Queue *queue, VkPipeline pipeline, const Dispatch &work) {
 static uint32_t field(uint32_t value, unsigned low, unsigned bits) { return value >> low & ((1u << bits) - 1); }
 
 // A dispatch in a pass goes to every tile of its layers once, whether the hardware renders all at a time or some, and finds the attachment where the
-// draws beside it do. Those are over before it reads, and wait until it has written.
+// draws beside it do. Those are over before it reads, and wait until it has written. A draw may do the rest for it, which nobody notices.
 static void aTileFunctionRunsForEveryTile(Queue *queue) {
     constexpr VkExtent2D size = {2000, 1900}, tile = {32, 32};         // more than fits into tile memory
     constexpr uint32_t layers = 2;
@@ -1663,6 +1663,12 @@ static void aTileFunctionRunsForEveryTile(Queue *queue) {
         vkCmdBindPipeline(child, VK_PIPELINE_BIND_POINT_COMPUTE, halves);
         vkCmdPushConstants(child, device->layout, VK_SHADER_STAGE_ALL, 0, sizeof memory.address, &memory.address);
         dispatchTiles(child, memory.address, {tile.width, tile.height}, 0);
+        const uint32_t nowhere = VK_ATTACHMENT_UNUSED;
+        const VkRenderingAttachmentLocationInfo locations = {
+            .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_LOCATION_INFO, .colorAttachmentCount = 1, .pColorAttachmentLocations = &nowhere};
+        vkCmdSetRenderingAttachmentLocations(child, &locations);
+        drawBehindTiles(child, draws, layers);
+        CHECK(tu_cmd_buffer_from_handle(child)->vk.dynamic_graphics_state.cal.color_map[0] == MESA_VK_ATTACHMENT_UNUSED);
         draw(child, draws, size, 1);
         CHECK(vkEndCommandBuffer(child) == VK_SUCCESS);
         expectTileFunctions(buffer, {&memory.address, 1}, tile);
@@ -1673,7 +1679,7 @@ static void aTileFunctionRunsForEveryTile(Queue *queue) {
 
         constexpr uint32_t across = DIV_ROUND_UP(size.width, tile.width), down = DIV_ROUND_UP(size.height, tile.height);
         std::vector<int> reached(across * down);
-        unsigned dispatches = 0, drawn = 0, condition = 0;
+        unsigned dispatches = 0, drawn = 0, behind = 0, condition = 0;
         bool flushed = false, waited = false, dispatched = false, binning = false;
         Streams streams([&](const Packet &packet) {
             const auto &p = packet.payload;
@@ -1685,7 +1691,10 @@ static void aTileFunctionRunsForEveryTile(Queue *queue) {
             if (packet.opcode == CP_WAIT_FOR_IDLE) waited = true, dispatched = false;
             if (packet.opcode == CP_DRAW_INDX_OFFSET) {
                 CHECK(!dispatched);
-                drawn++;
+                const auto counter = packet.registers.find(REG_A6XX_RB_SAMPLE_COUNTER_CNTL);
+                const bool uncounted = counter != packet.registers.end() && counter->second & A6XX_RB_SAMPLE_COUNTER_CNTL_DISABLE;
+                CHECK((p[1] == layers) == uncounted);
+                ++(uncounted ? behind : drawn);
                 flushed = false;
             }
             if (packet.opcode != CP_EXEC_CS_INDIRECT) return;
@@ -1708,7 +1717,7 @@ static void aTileFunctionRunsForEveryTile(Queue *queue) {
         });
         streams.run(fake::jobs.back());
         CHECK(dispatches && std::ranges::all_of(reached, [](int times) { return times == 1; }));
-        CHECK((dispatches > 1) == (mode == tileMemory) && drawn >= 2 * dispatches);
+        CHECK((dispatches > 1) == (mode == tileMemory) && drawn == 2 * dispatches && behind == dispatches);
         recycle(device, buffer);
         recycle(device, child);
     }

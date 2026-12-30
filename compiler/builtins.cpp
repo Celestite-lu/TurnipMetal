@@ -528,6 +528,7 @@ Value fillMemory(const Call &c) {
 Value nothing(const Call &) { return {}; }
 Value first(const Call &c) { return c.t.get(c.operand(0)); }
 Value zeroOf(const Call &c) { return c.t.zero(c.call.getType()); }
+Value sampleCount(const Call &c) { return {nir_imm_intN_t(c.b(), std::max<unsigned>(c.t.key.samples, 1), c.t.zero(c.call.getType()).def->bit_size)}; }
 Value isZero(const Call &c) { return {nir_ieq_imm(c.b(), c.def(0), 0)}; }
 Value isNullTexture(const Call &c) { return {nir_ieq_imm(c.b(), c.t.heapSlot(c.operand(0)), 0)}; }
 Value discard(const Call &c) { return nir_demote(c.b()), Value{}; }
@@ -771,11 +772,11 @@ const std::unordered_map<std::string_view, Emit> &table() {
         // rate maps, which squeeze nothing: AdrenoRateMap
         {"map_screen_to_physical_coordinates", A(x[0])}, {"map_physical_to_screen_coordinates", A(x[0])},
 
-        // tile functions, whose passes have one sample a pixel
+        // tile functions
         {"load.implicit_imageblock", loadImageblock}, {"store.implicit_imageblock", storeImageblock}, {"store.implicit_imageblock.mask", storeImageblock},
         {"imageblock_data", imageblockData}, {"get_imageblock_width", imageblockSize}, {"get_imageblock_height", imageblockSize},
-        {"get_imageblock_num_samples", A(nir_imm_int(b, 1))}, {"get_imageblock_num_colors", A(nir_imm_int(b, 1))},
-        {"get_color_coverage_mask", A(nir_b2i32(b, nir_ieq_imm(b, x[1], 0)))},
+        {"get_imageblock_samples", sampleCount}, {"get_imageblock_num_colors", sampleCount},
+        {"get_color_coverage_mask", A(nir_ishl(b, nir_imm_intN_t(b, 1, x[1]->bit_size), nir_u2u32(b, x[1])))},
 
         // memory
         {"wg.barrier", barrier}, {"simdgroup.barrier", barrier}, {"atomic.fence", fence},

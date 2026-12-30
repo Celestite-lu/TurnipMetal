@@ -179,7 +179,7 @@ This GPU runs no mesh functions in its render pass. Object and mesh functions th
 
 ### Tile shaders and imageblocks
 
-A tile function is a compute function that runs between the draws of a pass and works on what they left in the attachments. Turnip dispatches it within the pass, once for each region it renders, so nothing is written out to memory and read back in between. An implicit imageblock is the attachments themselves. One with an explicit layout is memory that lasts as long as the pass and that fragment functions and tile functions share.
+A tile function is a compute function that runs between the draws of a pass and works on what they left in the attachments. Turnip dispatches it within the pass, once for each region it renders, so nothing is written out to memory and read back in between. An implicit imageblock is the attachments themselves. This GPU's compute functions cannot write a single sample of a multisampled attachment, nor `BGR5A1`, `B5G6R5`, `ABGR4` and `A1BGR5`; such colours go to memory in the attachment's format, and a draw behind the function puts them into the attachments. What the function reads back meanwhile is what the attachment is going to hold. An imageblock with an explicit layout is memory that lasts as long as the pass and that fragment functions and tile functions share.
 
 ### Memory for parts of a texture
 
@@ -273,8 +273,8 @@ Whether something is supported can be asked of the device. What it lacks fails w
 
 - Ray tracing: motion, curves, and writing structures to files;
 - indirect command buffers: mesh draws, barriers between render commands, and raster, depth or stencil state of their own;
-- tile shaders: imageblocks with several samples a pixel, and `BGR5A1`, `B5G6R5`, `ABGR4` and `A1BGR5` attachments. Programs ask for tile shaders by the family Apple 4, which has the first of these and is not reported;
 - vertex amplification above two views, or together with tessellation or mesh functions;
+- tile shaders: imageblocks with an explicit layout that share the memory of the attachments (`alias_implicit_imageblock`), or that a fragment function returns together with its depth or stencil; imageblocks and the threadgroup memory of a pass in the draws of indirect command buffers;
 - rasterization rate maps save shading, not memory: the picture keeps its size. A map has one layer;
 - GPU counters other than timestamps where a pass begins and ends, and the counters of accesses to sparse textures;
 - an `fma()` that rounds once: this GPU rounds a multiplication and its addition separately, also in `a * b + c` of halves, so the last place may differ from an Apple GPU's.

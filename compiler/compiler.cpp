@@ -145,15 +145,15 @@ std::variant<std::vector<uint8_t>, std::string> Compiler::compile(std::span<cons
     shader::CompileKey dispatched = key;               // by an encoder
     if (key.stage == shader::Stage::Compute) dispatched.takesCommands = 0;
     auto translate = [&](const EntryPoint &entry, llvm::Module &module) {
-        auto [stages, vertices, stage] = Translator(entry, module, dispatched, state->generator.options()).run();
+        auto [stages, drawing, stage] = Translator(entry, module, dispatched, state->generator.options()).run();
         Reply reply{std::vector<uint8_t>(sizeof stage)};
         reply.privateAccesses = state->generator.generate(std::move(stages), dispatched, entry.maxTotalThreads, stage, reply.bytes);
-        if (vertices) {
+        if (!drawing.empty()) {
             shader::CompileKey drawn = dispatched;
-            drawn.takesCommands = 1;                   // each of its draws is a command
+            drawn.takesCommands = key.stage == shader::Stage::Mesh;             // each of its draws is a command
             shader::CompiledStage taken{};
-            state->generator.generate({vertices}, drawn, 0, taken, reply.bytes);
-            stage.codeBytes[1] = taken.codeBytes[0];
+            state->generator.generate(std::move(drawing), drawn, 0, taken, reply.bytes);
+            std::copy_n(taken.codeBytes, 2, stage.codeBytes + 1);
         }
         memcpy(reply.bytes.data(), &stage, sizeof stage);
         return reply;
@@ -176,7 +176,7 @@ std::variant<std::vector<uint8_t>, std::string> Compiler::compile(std::span<cons
         memcpy(&stage, reply.bytes.data(), sizeof stage);
         Translator translator(entry, *module, key, state->generator.options());
         translator.stage.threadgroupBytes = stage.threadgroupBytes;
-        auto [stages, vertices, taken] = translator.run();
+        auto [stages, drawing, taken] = translator.run();
         state->generator.generate(std::move(stages), key, stage.maxTotalThreads, taken, reply.bytes);
         stage.key = key;
         stage.maxTotalThreads = taken.maxTotalThreads;

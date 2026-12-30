@@ -121,9 +121,20 @@ Translation Translator::run() {
     if (key.tessellation.vertices) translation.stages = patchStages(key, stage.arguments, shader->options);
     const auto *options = shader->options;
     translation.stages.push_back(std::exchange(shader, nullptr));
-    if (isMesh) translation.vertices = meshVertices(options);
+    if (isMesh) translation.drawing = {meshVertices(options)};
+    if (stage.drawsAttachments) translation.drawing = drawing(options);
     translation.stage = stage;
     return translation;
+}
+
+void Translator::begin(mesa_shader_stage which, const nir_shader_compiler_options *options) {
+    b = nir_builder_init_simple_shader(which, options, "drawing");
+    shader = b.shader;
+    impl = b.impl;
+}
+nir_shader *Translator::end() {
+    nir_shader_gather_info(shader, impl);
+    return std::exchange(shader, nullptr);
 }
 
 // ---- values

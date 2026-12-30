@@ -401,7 +401,7 @@ Value writeSlice(const Call &c) {
     // One thread calls it for all of the threadgroup.
     c.t.repeat(size[1], [&](nir_def *y) {
         c.t.repeat(size[0], [&](nir_def *x) {
-            auto *member = nir_build_deref_cast(b, block.at(b, x, y), block.mode, c.t.stored(type), 0);
+            auto *member = nir_build_deref_cast(b, block.at(b, nir_vec2(b, x, y), nir_imm_int(b, 0)), block.mode, c.t.stored(type), 0);
             i.coordinate = nir_iadd(b, corner, nir_pad_vector_imm_int(b, nir_vec2(b, x, y), 0, 4));
             store(b, i, c.t.load(member, type, 0).def, numberOf(c, type));
         });

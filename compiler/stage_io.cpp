@@ -112,12 +112,12 @@ static void refuseAliased(const Item &imageblock) {
 // Every index has to be known before the first argument is read, because each one's place depends on the others.
 void Translator::assignArguments() {
     privateResources = keepsPrivateResources(module);
+    if (isTile()) findDrawn();
     auto &a = stage.arguments;
     for (auto &input : entry.inputs) {
         if (input.kind() == "imageblock" && input.semantic() == "explicit") {        // which the calls do not name
             const auto what = [&] { return "The imageblock " + input.name() + ", which has an explicit layout, is not supported "; };
             if (key.takesCommands) throw Refusal(what() + "with indirect command buffers");
-            if (key.samples > 1) throw Refusal(what() + "in a pass with " + std::to_string(key.samples) + " samples a pixel");
             stage.imageblockBytes = input.value("imageblock_data_size").value_or(0);
             if (!isTile()) a.threadgroupBuffers |= 1u << shader::imageblockMemory;
         }
@@ -543,16 +543,19 @@ void Translator::numberVertex() {
 
 nir_def *Translator::attachment(unsigned index, llvm::Type *t) {
     if (index > 7) throw Refusal("The function reads colour attachment " + std::to_string(index) + ", above Metal's limit");
+    return fit(decoded(index, ownTexel(index, numberOf(index, t))), t);
+}
+
+nir_def *Translator::ownTexel(unsigned index, nir_alu_type number) {
     const bool multisampled = key.samples > 1;
     const auto dim = multisampled ? GLSL_SAMPLER_DIM_SUBPASS_MS : GLSL_SAMPLER_DIM_SUBPASS;
-    const auto type = nir_alu_type(numberOf(index, t) | 32);
+    const auto type = nir_alu_type(number | 32);
     auto *v = nir_variable_create(shader, nir_var_image, glsl_image_type(dim, false, nir_get_glsl_base_type_for_nir_type(type)), "attachment");
     v->data.index = index;
     v->data.access = ACCESS_NON_WRITEABLE;
     nir_def *none = nir_imm_int(&b, 0);
-    nir_def *texel = nir_image_deref_input_attachment_load(&b, 4, 32, &nir_build_deref_var(&b, v)->def, nir_imm_ivec2(&b, 0, 0), multisampled ? nir_load_sample_id(&b) : none, none,
-                                                          .image_dim = dim, .access = ACCESS_NON_WRITEABLE, .dest_type = type, .base = int(index), .range = 1);
-    return fit(decoded(index, texel), t);
+    return nir_image_deref_input_attachment_load(&b, 4, 32, &nir_build_deref_var(&b, v)->def, nir_imm_ivec2(&b, 0, 0), multisampled ? nir_load_sample_id(&b) : none, none,
+                                                 .image_dim = dim, .access = ACCESS_NON_WRITEABLE, .dest_type = type, .base = int(index), .range = 1);
 }
 
 nir_alu_type Translator::numberOf(unsigned attachment, const llvm::Type *t) const {

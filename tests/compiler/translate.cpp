@@ -88,7 +88,7 @@ extern "C" __attribute__((visibility("default"))) int64_t translate(const void *
     compiler::Translator translator(entry, *module, *key, generator.options());
     translator.stage.threadgroupBytes = stage->threadgroupBytes;
     auto result = translator.run();
-    if (result.vertices) result.stages.push_back(result.vertices);
+    result.stages.insert(result.stages.end(), result.drawing.begin(), result.drawing.end());
     for (auto *s : result.stages) {
         nir_shader_gather_info(s, nir_shader_get_entrypoint(s));
         if (!s->info.ray_queries) continue;

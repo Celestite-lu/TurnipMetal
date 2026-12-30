@@ -101,6 +101,13 @@ bool useSets(nir_builder *b, nir_instr *instruction, void *data) {
         nir_def_replace(&op->def, nir_load_global(b, op->def.num_components, op->def.bit_size, address, .align_mul = op->def.bit_size / 8));
         return true;
     }
+    if (op->intrinsic == nir_intrinsic_image_deref_input_attachment_load) {            // for which the software driver takes the first layer
+        nir_def *at = nir_f2u32(b, nir_load_frag_coord(b)), *zero = nir_imm_int(b, 0);
+        nir_def *place = nir_vec4(b, nir_channel(b, at, 0), nir_channel(b, at, 1), nir_load_layer_id(b), zero);
+        nir_def_replace(&op->def, nir_image_deref_load(b, 4, 32, op->src[0].ssa, place, op->src[2].ssa, zero, .image_dim = nir_intrinsic_image_dim(op), .image_array = true,
+                                                       .access = nir_intrinsic_access(op), .dest_type = nir_intrinsic_dest_type(op)));
+        return true;
+    }
     static const std::map<nir_intrinsic_op, nir_intrinsic_op> images = {{nir_intrinsic_image_heap_load, nir_intrinsic_image_deref_load},
                                                                        {nir_intrinsic_image_load, nir_intrinsic_image_deref_load},
                                                                        {nir_intrinsic_image_store, nir_intrinsic_image_deref_store},
@@ -154,6 +161,14 @@ bool useCommonOperations(nir_builder *b, nir_alu_instr *alu, void *) {
     default: return false;
     }
     nir_def_replace(&alu->def, result);
+    return true;
+}
+
+bool centrePosition(nir_builder *b, nir_intrinsic_instr *op, void *) {
+    if (op->intrinsic != nir_intrinsic_load_frag_coord) return false;
+    b->cursor = nir_after_instr(&op->instr);
+    nir_def *centre = nir_fadd_imm(b, nir_ffloor(b, nir_trim_vector(b, &op->def, 2)), 0.5);
+    nir_def_rewrite_uses_after(&op->def, nir_vec4(b, nir_channel(b, centre, 0), nir_channel(b, centre, 1), nir_channel(b, &op->def, 2), nir_channel(b, &op->def, 3)));
     return true;
 }
 
@@ -228,6 +243,10 @@ nir_shader *loadOne(const void *bytes, size_t size, unsigned simdgroup) {
     nir_foreach_variable_with_modes(v, nir, nir_var_image)
         if (glsl_type_is_image(v->type)) v->data.descriptor_set = 1, v->data.binding = v->data.index;      // an attachment
     nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
+    if (BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_ID)) {               // the GPU sees it by itself, and keeps the position
+        nir->info.fs.uses_sample_shading = true;
+        nir_shader_intrinsics_pass(nir, centrePosition, nir_metadata_control_flow, nullptr);
+    }
     nir_validate_shader(nir, "after the heap became descriptor sets");
     if (simdgroup <= wave) compiler::splitWaves(nir, wave, simdgroup);         // as the GPU's are
     return nir;

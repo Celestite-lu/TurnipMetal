@@ -393,12 +393,13 @@ class Builtins(unittest.TestCase):
         """By numbers so large that the hardware takes their reciprocal for zero, and so small that a product loses its last places."""
         small, large = 2.0 ** -126, float.fromhex('0x1.fffffep127')
         rows = [(1e38, 2e38), (3e38, -3e38), (2, 2.0 ** 127), (-5, large), (3e38, 1.5), (large, 1), (large, 3), (1, 2.0 ** 126),
-                (small, small), (3 * small, 5 * small), (small, 1), (1, small), (1e-15, 7e-37), (-1, 3e-37)]
+                (small, small), (3 * small, 5 * small), (small, 1), (1, small), (1e-15, 7e-37), (-1, 3e-37),
+                (5, 3 * 2.0 ** 103), (-5, 3 * 2.0 ** 126), (large, large), (large, inf), (-large, inf), (2.0 ** 92, -inf)]
         rows = [(single(x), single(y)) for x, y in rows]
         got, = self.evaluate('%r0 = fdiv float %x0, %x1', [F, F], [F], list(zip(*rows)))
         for (x, y), g in zip(rows, got):
             with self.subTest(x=x, y=y):
-                self.assertEqual(g, single(x / y))
+                self.assertEqual(air.pack(F, [g]), air.pack(F, [single(x / y)]))
 
     def test_division_mixed_lanes(self):
         large = 2.0 ** 127

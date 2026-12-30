@@ -107,11 +107,14 @@ nir_def *divide(nir_builder *b, nir_def *x, nir_def *y) {
     // Both are scaled where the reciprocal would be zero, or product() would overflow or lose parts: 2^52 brings the least number above 2^-76.
     nir_def *n = nir_fabs(b, x), *d = nir_fabs(b, y);
     nir_def *scale = nir_bcsel(b, nir_flt_imm(b, nir_fmin(b, n, d), 0x1p-76), nir_imm_float(b, 0x1p52), quotientScale(b, nir_fmax(b, n, d)));
+    // A quotient below 2^-76 is corrected at 2^64 times its size: product() needs a factor from 2^-102 on, and what it leaves out is less still.
+    // The divisor is made less for that, as a dividend made greater may overflow.
+    nir_def *size = nir_bcsel(b, nir_flt(b, n, nir_fmul_imm(b, d, 0x1p-76)), nir_imm_float(b, 0x1p-64), nir_imm_float(b, 1));
     x = nir_fmul(b, x, scale);
-    y = nir_fmul(b, y, scale);
+    y = nir_fmul(b, y, nir_fmul(b, scale, size));
     nir_def *inverse = nir_frcp(b, y), *q = nir_fmul(b, x, inverse);
     nir_def *closer = nir_fadd(b, q, nir_fmul(b, less(b, x, product(b, q, y)), inverse));
-    return nir_bcsel(b, within(b, q, -102, 128), closer, q);
+    return nir_fmul(b, nir_bcsel(b, within(b, q, -102, 128), closer, q), size);
 }
 
 nir_def *squareRoot(nir_builder *b, nir_def *x) {

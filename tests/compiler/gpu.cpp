@@ -473,6 +473,19 @@ EXPORT void gpu_dispatch(const void *nir, size_t size, const uint64_t constants[
     ralloc_free(s);
 }
 
+// The words that each thread brings from other quads, wherever in the shader.
+EXPORT uint32_t gpu_words_between_quads(const void *nir, size_t size) {
+    nir_shader *s = load(nir, size, 32).at(0);
+    uint32_t words = 0;
+    nir_foreach_function_impl(impl, s)
+        nir_foreach_block(block, impl)
+            nir_foreach_instr(instruction, block)
+                if (instruction->type == nir_instr_type_intrinsic && nir_instr_as_intrinsic(instruction)->intrinsic == nir_intrinsic_shuffle_xor)
+                    words += DIV_ROUND_UP(nir_instr_def(instruction)->num_components * nir_instr_def(instruction)->bit_size, 32);
+    ralloc_free(s);
+    return words;
+}
+
 // What a draw needs beyond its shaders. Attachments keep what they hold; attribute n is read at offsets[n] of each vertex's data.
 struct Draw {
     uint64_t constants[8];                             // the push constants

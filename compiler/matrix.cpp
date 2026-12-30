@@ -116,13 +116,47 @@ nir_def *product(const Call &c, unsigned pairs, unsigned width, nir_def *left, n
 
 nir_def *addFloats(nir_builder *b, nir_def *sum, nir_def *x, nir_def *y) { return nir_fadd(b, nir_fmul(b, x, y), sum); }
 
+// A factor as threads exchange it. Two numbers of 16 bits cross as one word, so what the function has widened goes as it was before: MLX makes
+// floats of its halves and bfloats in front of every product.
+struct Factor {
+    nir_def *held;
+    llvm::Type *type;
+
+    Factor(const Call &c, unsigned i) : held(c.def(i)), type(c.operand(i)->getType()->getScalarType()) {
+        if (!type->isFloatTy()) return;
+        const auto halves = narrow(c.b(), nir_op_f2f32), bits = narrow(c.b(), nir_op_ishl);
+        if (halves) held = halves, type = llvm::Type::getHalfTy(type->getContext());
+        else if (bits) held = bits, type = llvm::Type::getBFloatTy(type->getContext());
+    }
+
+private:
+    // What both lanes were in 16 bits if WIDEN made them, as convertFloat() has it: a bfloat is the upper half of a float.
+    nir_def *narrow(nir_builder *b, nir_op widen) const {
+        nir_scalar lanes[2];
+        for (unsigned n = 0; n < 2; ++n) {
+            auto x = nir_scalar_resolved(held, n);
+            if (!nir_scalar_is_alu(x) || nir_scalar_alu_op(x) != widen) return nullptr;
+            auto from = nir_scalar_chase_alu_src(x, 0);
+            if (widen == nir_op_ishl) {
+                auto by = nir_scalar_chase_alu_src(x, 1);
+                if (!nir_scalar_is_const(by) || nir_scalar_as_uint(by) != 16 || !nir_scalar_is_alu(from) || nir_scalar_alu_op(from) != nir_op_u2u32) return nullptr;
+                from = nir_scalar_chase_alu_src(from, 0);
+            }
+            if (from.def->bit_size != 16) return nullptr;
+            lanes[n] = from;
+        }
+        return nir_vec_scalars(b, lanes, 2);
+    }
+};
+
 template <unsigned pairs> Value multiplyPairs(const Call &c) {
     auto *b = c.b();
     llvm::Type *types[] = {c.operand(0)->getType(), c.operand(1)->getType(), c.operand(2)->getType(), c.call.getType()};
     const bool halves = llvm::all_of(types, [](llvm::Type *t) { return t->getScalarType()->isHalfTy(); });
     auto *between = halves ? types[0] : llvm::Type::getFloatTy(c.call.getContext());
-    nir_def *left = convertFloat(b, c.def(0), types[0], between), *right = convertFloat(b, c.def(1), types[1], between), *sum = convertFloat(b, c.def(2), types[2], between);
-    sum = product(c, pairs, 2, left, right, sum, [](nir_def *x, int) { return x; }, [&](auto... x) { return addFloats(b, x...); });
+    const Factor factors[] = {{c, 0}, {c, 1}};
+    nir_def *sum = product(c, pairs, 2, factors[0].held, factors[1].held, convertFloat(b, c.def(2), types[2], between),
+                           [&](nir_def *x, int side) { return convertFloat(b, x, factors[side].type, between); }, [&](auto... x) { return addFloats(b, x...); });
     return {convertFloat(b, sum, between, types[3])};
 }
 

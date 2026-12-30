@@ -215,3 +215,8 @@ def dispatch(nir, header, arguments, groups, threads, simdgroup=4, more=()):
     three = c.c_uint32 * 3
     size = [header.threads[i] or threads[i] for i in range(3)] if header else threads
     gpu().gpu_dispatch(nir, len(nir), (c.c_uint64 * 8)(memory.address, *more), three(*size), three(*groups), threadgroup_bytes, simdgroup)
+
+
+def words_between_quads(nir):
+    """How many words of 32 bits each thread of a kernel brings from other quads."""
+    return gpu().gpu_words_between_quads(nir, c.c_size_t(len(nir)))

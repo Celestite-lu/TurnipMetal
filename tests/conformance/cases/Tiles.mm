@@ -560,21 +560,25 @@ kernel void run(imageblock<Pixel, imageblock_layout_implicit> block, device uint
     id<MTLRenderPipelineState> numbers = drawing(functions, @"number", {MTLPixelFormatR32Uint});
     id<MTLRenderPipelineState> sums = tilePipeline(functions, @"run", {MTLPixelFormatR32Uint}, false);
     id<MTLTexture> image = target(256, 128, MTLPixelFormatR32Uint);
-    id<MTLBuffer> out = buffer(sizeof(uint32_t) * 1024);
-    __block uint32_t tileWidth, tileHeight;
-    render(passTo(image), ^(id<MTLRenderCommandEncoder> encoder) {
-        tileWidth = uint32_t(encoder.tileWidth);
-        tileHeight = uint32_t(encoder.tileHeight);
-        draw(encoder, numbers);
-        [encoder setTileBuffer:out offset:0 atIndex:0];
-        [encoder setRenderPipelineState:sums];
-        [encoder dispatchThreadsPerTile:MTLSizeMake(8, 8, 1)];
-    });
-    for (uint32_t i = 0; i < 256 / tileWidth * (128 / tileHeight); i++) {
-        uint32_t want = 0, column = i % (256 / tileWidth) * tileWidth, row = i / (256 / tileWidth) * tileHeight;
-        for (uint32_t y = row; y < row + tileHeight; y++)
-            for (uint32_t x = column; x < column + tileWidth; x++) want += y * 256 + x;
-        if (contents<uint32_t>(out)[i] != want) return mismatch(@"tile %u adds up to %u, not %u", i, contents<uint32_t>(out)[i], want);
+    for (MTLSize side : {MTLSizeMake(32, 32, 1), MTLSizeMake(32, 16, 1), MTLSizeMake(16, 16, 1)}) {
+        id<MTLBuffer> out = buffer(sizeof(uint32_t) * 1024);
+        MTLRenderPassDescriptor *pass = passTo(image);
+        pass.tileWidth = side.width;
+        pass.tileHeight = side.height;
+        render(pass, ^(id<MTLRenderCommandEncoder> encoder) {
+            draw(encoder, numbers);
+            [encoder setTileBuffer:out offset:0 atIndex:0];
+            [encoder setRenderPipelineState:sums];
+            [encoder dispatchThreadsPerTile:MTLSizeMake(8, 8, 1)];
+        });
+        const uint32_t tilesAcross = 256 / side.width;
+        for (uint32_t i = 0; i < tilesAcross * (128 / side.height); i++) {
+            uint32_t want = 0, column = i % tilesAcross * side.width, row = i / tilesAcross * side.height;
+            for (uint32_t y = row; y < row + side.height; y++)
+                for (uint32_t x = column; x < column + side.width; x++) want += y * 256 + x;
+            if (contents<uint32_t>(out)[i] != want)
+                return mismatch(@"tile %u of %lux%lu adds up to %u, not %u", i, side.width, side.height, contents<uint32_t>(out)[i], want);
+        }
     }
 }
 

@@ -209,11 +209,11 @@ call void {store('float')}(<64 x float> %m, ptr addrspace(1) %b3, {SMALL})'''
                 self.assertEqual(sums(a, b, c), got)
 
     def test_words_between_quads(self):
-        """One product in single precision takes four of the left row and 14 of the right columns. Of 16 bits two fit into a word, also when the
+        """One product in single precision takes two of the left row and six of the right columns. Of 16 bits two fit into a word, also when the
         function or the product widens them."""
         F, H, B = LETTERS
         a = [0.0] * 64
-        for words, types in ((18, (F, F, F, F)), (9, (H, H, H, H)), (9, (B, B, B, B)), (9, (F, B, H, F)), (16, (F, H, F, F))):
+        for words, types in ((8, (F, F, F, F)), (4, (H, H, H, H)), (4, (B, B, B, B)), (4, (F, B, H, F)), (7, (F, H, F, F))):
             body = ''.join(f'%m{n} = call <64 x {t}> {load(t)}(ptr addrspace(1) %b{n}, {SMALL})\n' for n, t in enumerate(types[1:]))
             body += (f'%m = call fast <64 x {types[0]}> {product(*types)}({", ".join(f"<64 x {t}> %m{n}" for n, t in enumerate(types[1:]))})\n'
                      f'call void {store(types[0])}(<64 x {types[0]}> %m, ptr addrspace(1) %b3, {SMALL})')
@@ -225,7 +225,7 @@ call void {store('float')}(<64 x float> %m, ptr addrspace(1) %b3, {SMALL})'''
 call void {store(F)}(<64 x float> %m, ptr addrspace(1) %b2, {SMALL})'''
             with self.subTest(widened=t):
                 _, nir, _ = self.compile(body, [(t, a), (t, a), (F, a)], declare(F) + declare_product(F, F, F, F))
-                self.assertEqual(9, lab.words_between_quads(nir))
+                self.assertEqual(4, lab.words_between_quads(nir))
 
     def test_simdgroups_apart(self):
         """Of 80 threads, the first simdgroup takes another branch than the others, and half of the last is missing: what that one works out is

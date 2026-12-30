@@ -194,6 +194,7 @@ bool exchangeInMemory(nir_builder *b, nir_intrinsic_instr *op, void *data) {
         return nir_def_replace(&op->def, nir_vec(b, words, 4)), true;
     }
     case nir_intrinsic_quad_swap_horizontal: other = nir_ixor(b, thread, nir_imm_int(b, 1)); break;
+    case nir_intrinsic_quad_swap_vertical: other = nir_ixor(b, thread, nir_imm_int(b, 2)); break;
     case nir_intrinsic_shuffle_xor: other = nir_ixor(b, thread, op->src[1].ssa); break;
     case nir_intrinsic_shuffle_down: other = nir_iadd(b, first, nir_iand_imm(b, nir_iadd(b, lane, op->src[1].ssa), threads - 1)); break;
     case nir_intrinsic_shuffle_up: other = nir_iadd(b, first, nir_iand_imm(b, nir_isub(b, lane, op->src[1].ssa), threads - 1)); break;

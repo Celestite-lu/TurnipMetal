@@ -63,12 +63,12 @@ def varying(n, location):
 
 
 class Target:
-    def __init__(self, heap, clear=(0.0,) * 4):
-        self.slot = heap.texture(1, RGBA32F, 16, SIZE, SIZE)
-        lab.upload(self.slot, struct.pack('<4f', *clear) * SIZE * SIZE)
+    def __init__(self, heap, clear=(0.0,) * 4, layers=1):
+        self.slot, self.layers = heap.texture(1 if layers == 1 else 5, RGBA32F, 16, SIZE, SIZE, layers=layers), layers
+        for layer in range(layers): lab.upload(self.slot, struct.pack('<4f', *clear) * SIZE * SIZE, layer=layer)
 
-    def pixels(self):
-        data = lab.download(self.slot, SIZE * SIZE * 16)
+    def pixels(self, layer=0):
+        data = lab.download(self.slot, SIZE * SIZE * 16, layer=layer)
         return [struct.unpack_from('<4f', data, 16 * n) for n in range(SIZE * SIZE)]
 
 
@@ -83,7 +83,7 @@ def draw(vertex, shade, targets, vertices=3, instances=1, tessellation=(0, 0, 0,
                                             takes_commands=commanded)
     records = [lab.record(vertex_header, heap, buffers, factors=factors)[0],
                lab.record(shade_header, heap, buffers, positions=positions, tiles=tiles, threadgroup=threadgroup)[0]]
-    d = lab.Draw(vertices=vertices, instances=instances, topology=3, width=SIZE, height=SIZE, layers=1, samples=1, depth=depth, depthCompare=depth_compare)
+    d = lab.Draw(vertices=vertices, instances=instances, topology=3, width=SIZE, height=SIZE, layers=targets[0].layers, samples=1, depth=depth, depthCompare=depth_compare)
     for i in range(8):
         d.colours[i] = targets[i].slot if i < len(targets) else -1
     d.constants[0], d.constants[1] = records[0].address, records[1].address

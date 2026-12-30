@@ -11,8 +11,8 @@ tu6_emit_descriptor_sets() emit for compute goes to draw_cs as well, and
 the render mode stays that of the pass.
 
 The commands are the same for every tile, so the CP writes to memory which
-blocks of the pass a tile consists of, as the arguments of an indirect
-dispatch.  The color attachments are storage images in a descriptor set of
+blocks of the pass a tile consists of, in every layer, as the arguments of
+an indirect dispatch.  The color attachments are storage images in a descriptor set of
 their own, whose descriptors lead to GMEM or to system memory just as those
 of input attachments do.  Loads, stores and draw_cs may no longer depend on
 a tile having geometry.
@@ -212,7 +212,7 @@ diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd
 +   assert(area.offset.x % width == 0 && area.offset.y % height == 0);
 +
 +   struct tu_pass_blocks blocks = {
-+      .count = { 0, 0, 1 },
++      .count = { 0, 0, fb->layers },
 +      .first = { area.offset.x / width, area.offset.y / height },
 +   };
 +   blocks.count[0] =
@@ -427,13 +427,14 @@ diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd
     }
  
     /* For the workaround above, because it's using the "wrong" context for
-@@ -10889,6 +11017,43 @@ tu_dispatch(struct tu_cmd_buffer *cmd,
+@@ -10889,6 +11017,44 @@ tu_dispatch(struct tu_cmd_buffer *cmd,
  }
  TU_GENX(tu_dispatch);
  
 +/* Dispatches in a pass that tu_set_pass_blocks() was called for, a workgroup
-+ * for each block. Draws in front of it are done before that, and those behind
-+ * it wait. The shader finds the attachments in TU_ATTACHMENTS_SET.
++ * for each block of each layer. Draws in front of it are done before that, and
++ * those behind it wait. The shader finds the attachments in
++ * TU_ATTACHMENTS_SET.
 + */
 +template <chip CHIP>
 +void

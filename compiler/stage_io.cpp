@@ -375,6 +375,7 @@ nir_def *Translator::systemValue(llvm::StringRef kind) {
         nir_def *left = nir_isub(&b, threads, nir_imul(&b, nir_load_workgroup_id(&b), size));
         return nir_bcsel(&b, nir_ieq_imm(&b, nir_channel(&b, threads, 0), 0), size, nir_umin(&b, size, left));
     };
+    if (is("render_target_array_index") && inPass()) return nir_load_layer_id(&b);
     if (is("thread_index_in_simdgroup")) return nir_load_subgroup_invocation(&b);
     if (is("threads_per_simdgroup") || is("thread_execution_width")) return nir_load_subgroup_size(&b);
     if (is("threads_per_quadgroup")) return nir_imm_int(&b, 4);
@@ -401,7 +402,6 @@ nir_def *Translator::systemValue(llvm::StringRef kind) {
         if (is("sample_id")) return nir_load_sample_id(&b);
         if (is("sample_mask_in")) return nir_load_sample_mask_in(&b);
         if (is("primitive_id")) return key.meshed ? meshPrimitive() : nir_load_primitive_id(&b);
-        if (is("render_target_array_index")) return nir_load_layer_id(&b);
         if (is("viewport_array_index")) return shaderInput(VARYING_SLOT_VIEWPORT, llvm::Type::getInt32Ty(module.getContext()), nullptr);
     } else {
         if (launchedAt) {
@@ -600,7 +600,6 @@ Value Translator::argument(const Input &input) {
     if (kind == "mesh" || kind == "mesh_grid_properties") return zero(t);            // only names what the function sets
     if (kind == "render_target") return {attachment(input.integer(0), t)};
     if (kind == "imageblock") return zero(t);          // only names what the function calls
-    if (kind == "render_target_array_index" && isTile()) return zero(t);             // only passes of one layer run it
     if (kind == "imageblock_data" && entry.stage == shader::Stage::Fragment) {
         Value pixel = zero(t);
         eachOfPixel(input, t, [&](unsigned member, llvm::Type *type, nir_deref_instr *place) { pixel.members[member] = load(place, type, 0); });

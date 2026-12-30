@@ -409,10 +409,6 @@ void Draws::drawPatchesIndirect(const adreno::Memory &indices, uint64_t argument
 // ---- tiles
 
 uint64_t Draws::tiles() {
-    if (_pass.layers() > 1) {
-        _recording.fail(@"functions that reach into the tiles of a pass of several layers");
-        return 0;
-    }
     if (!_part.tiles.address) _part.tiles = upkeep.allocate(sizeof(shader::Tiles));
     _part.pixelBytes = std::max(_part.pixelBytes, _pipeline->_imageblockBytes);
     return _part.tiles.address;

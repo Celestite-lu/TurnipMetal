@@ -273,7 +273,7 @@ Whether something is supported can be asked of the device. What it lacks fails w
 
 - Ray tracing: motion, curves, and writing structures to files;
 - indirect command buffers: mesh draws, barriers between render commands, and raster, depth or stencil state of their own;
-- tile shaders: imageblocks with several samples a pixel, passes of several layers, and `BGR5A1`, `B5G6R5`, `ABGR4` and `A1BGR5` attachments. Programs ask for tile shaders by the family Apple 4, which has the first of these and is not reported;
+- tile shaders: imageblocks with several samples a pixel, and `BGR5A1`, `B5G6R5`, `ABGR4` and `A1BGR5` attachments. Programs ask for tile shaders by the family Apple 4, which has the first of these and is not reported;
 - vertex amplification above two views, or together with tessellation or mesh functions;
 - rasterization rate maps save shading, not memory: the picture keeps its size. A map has one layer;
 - GPU counters other than timestamps where a pass begins and ends, and the counters of accesses to sparse textures;

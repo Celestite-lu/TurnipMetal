@@ -237,6 +237,7 @@ struct Picture {
     VkImage image;
     VkImageView view;
     Allocation memory;
+    uint32_t layers = 1;
 };
 
 static VkImageAspectFlags aspects(VkFormat format) {
@@ -249,22 +250,23 @@ static VkImageAspectFlags aspects(VkFormat format) {
 }
 
 static Picture picture(uint32_t width, uint32_t height, VkFormat format = VK_FORMAT_B8G8R8A8_UNORM, bool memoryless = false,
-                       VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT, const Allocation *memory = nullptr) {
-    Picture p;
+                       VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT, const Allocation *memory = nullptr, uint32_t layers = 1) {
+    Picture p = {.layers = layers};
     const bool color = aspects(format) == VK_IMAGE_ASPECT_COLOR_BIT;
     const VkImageUsageFlags attachment = color ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
     const VkImageUsageFlags usage = attachment | (memoryless ? VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT
                                                              : VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT) |
                                     (color && !memoryless ? VK_IMAGE_USAGE_STORAGE_BIT : 0);
     const VkImageCreateInfo info = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = format,
-                                    .extent = {width, height, 1}, .mipLevels = 1, .arrayLayers = 1, .samples = samples, .usage = usage};
+                                    .extent = {width, height, 1}, .mipLevels = 1, .arrayLayers = layers, .samples = samples, .usage = usage};
     CHECK(vkCreateImage(device->handle, &info, nullptr, &p.image) == VK_SUCCESS);
     VkMemoryRequirements needs;
     vkGetImageMemoryRequirements(device->handle, p.image, &needs);
     p.memory = memory ? *memory : allocation(needs.size, memoryless ? Storage::Memoryless : Storage::Private, needs.alignment);
     CHECK(vkBindImageMemory(device->handle, p.image, p.memory.memory, p.memory.offset) == VK_SUCCESS);
-    const VkImageViewCreateInfo view = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = p.image, .viewType = VK_IMAGE_VIEW_TYPE_2D,
-                                        .format = format, .subresourceRange = {aspects(format), 0, 1, 0, 1}};
+    const VkImageViewCreateInfo view = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = p.image,
+                                        .viewType = layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D, .format = format,
+                                        .subresourceRange = {aspects(format), 0, 1, 0, layers}};
     CHECK(vkCreateImageView(device->handle, &view, nullptr, &p.view) == VK_SUCCESS);
     return p;
 }
@@ -377,7 +379,7 @@ static void beginPass(VkCommandBuffer buffer, const Picture &target, VkRect2D ar
                       VkAttachmentLoadOp load = VK_ATTACHMENT_LOAD_OP_LOAD, VkAttachmentStoreOp store = VK_ATTACHMENT_STORE_OP_STORE) {
     const VkRenderingAttachmentInfo color = {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = target.view,
                                              .imageLayout = VK_IMAGE_LAYOUT_GENERAL, .loadOp = load, .storeOp = store};
-    const VkRenderingInfo info = {.sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .flags = flags, .renderArea = area, .layerCount = 1,
+    const VkRenderingInfo info = {.sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .flags = flags, .renderArea = area, .layerCount = target.layers,
                                   .colorAttachmentCount = 1, .pColorAttachments = &color};
     vkCmdBeginRendering(buffer, &info);
 }
@@ -1641,11 +1643,12 @@ static Launch launch(Queue *queue, VkPipeline pipeline, const Dispatch &work) {
 
 static uint32_t field(uint32_t value, unsigned low, unsigned bits) { return value >> low & ((1u << bits) - 1); }
 
-// A dispatch in a pass goes to every tile of it once, whether the hardware renders all at a time or some, and finds the attachment where the
+// A dispatch in a pass goes to every tile of its layers once, whether the hardware renders all at a time or some, and finds the attachment where the
 // draws beside it do. Those are over before it reads, and wait until it has written.
 static void aTileFunctionRunsForEveryTile(Queue *queue) {
     constexpr VkExtent2D size = {2000, 1900}, tile = {32, 32};         // more than fits into tile memory
-    const Picture target = picture(size.width, size.height);
+    constexpr uint32_t layers = 2;
+    const Picture target = picture(size.width, size.height, VK_FORMAT_B8G8R8A8_UNORM, false, VK_SAMPLE_COUNT_1_BIT, nullptr, layers);
     VkPipeline draws = graphics("fragment0"), halves = compute("tile");
     const Allocation memory = allocation(sizeof(shader::Tiles));
     const VkFormat format = VK_FORMAT_B8G8R8A8_UNORM;
@@ -1671,9 +1674,11 @@ static void aTileFunctionRunsForEveryTile(Queue *queue) {
         constexpr uint32_t across = DIV_ROUND_UP(size.width, tile.width), down = DIV_ROUND_UP(size.height, tile.height);
         std::vector<int> reached(across * down);
         unsigned dispatches = 0, drawn = 0, condition = 0;
-        bool flushed = false, waited = false, dispatched = false;
+        bool flushed = false, waited = false, dispatched = false, binning = false;
         Streams streams([&](const Packet &packet) {
             const auto &p = packet.payload;
+            if (packet.opcode == CP_SET_MARKER) binning = (p[0] & A8XX_CP_SET_MARKER_0_MODE__MASK) == RM6_BIN_VISIBILITY;
+            if (binning) return;
             const auto word = [&](uint32_t reg) { return packet.registers.at(reg); };
             if (packet.opcode == CP_COND_REG_EXEC) condition = p[0];
             if (packet.opcode == CP_EVENT_WRITE7 && (p[0] & CP_EVENT_WRITE7_0_EVENT__MASK) == CCU_CLEAN_COLOR) flushed = true, waited = false;
@@ -1691,7 +1696,7 @@ static void aTileFunctionRunsForEveryTile(Queue *queue) {
             dispatches++;
             shader::Tiles tiles;
             memcpy(&tiles, memory.contents, sizeof tiles);
-            CHECK(tiles.threadgroups[2] == 1 && tiles.first[0] + tiles.threadgroups[0] <= across && tiles.first[1] + tiles.threadgroups[1] <= down);
+            CHECK(tiles.threadgroups[2] == layers && tiles.first[0] + tiles.threadgroups[0] <= across && tiles.first[1] + tiles.threadgroups[1] <= down);
             for (uint32_t y = 0; y < tiles.threadgroups[1]; y++)
                 for (uint32_t x = 0; x < tiles.threadgroups[0]; x++) reached[(tiles.first[1] + y) * across + tiles.first[0] + x]++;
 

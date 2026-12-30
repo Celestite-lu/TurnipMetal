@@ -5,7 +5,7 @@ import unittest
 
 import air
 import lab
-from test_stages import SIZE, Target, corners, draw, fragment
+from test_stages import SIZE, Target, draw, fragment
 
 RGBA8, RGBA16SI, RGBA32F, RGBA32UI, RGBA32SI, WIDE, HIGH, TILE = 37, 96, 109, 107, 108, 64, 48, 16
 IMAGEBLOCK = ('%"struct.metal::_imageblock_base" %block', '!"air.imageblock", !"implicit"')
@@ -29,20 +29,20 @@ def function(body, inputs):
 
 
 class Tiles(unittest.TestCase):
-    def attachment(self, index, fmt, texels):
+    def attachment(self, index, fmt, texels, layers=1):
         heap = lab.Heap()
         heap.next = 100 + 2 * index
-        slot = heap.texture(1, fmt, len(texels) // (WIDE * HIGH), WIDE, HIGH)
-        lab.upload(slot, texels)
+        slot = heap.texture(1 if layers == 1 else 5, fmt, len(texels) // (WIDE * HIGH), WIDE, HIGH, layers=layers)
+        for layer in range(layers): lab.upload(slot, texels, layer=layer)
         lab.gpu().gpu_attach(index, slot)
         return slot
 
-    def run_tiles(self, source, buffers=None, parts=(((0, 0), (4, 3)),), threads=(TILE, TILE), **key):
+    def run_tiles(self, source, buffers=None, parts=(((0, 0), (4, 3)),), threads=(TILE, TILE), layers=1, **key):
         """PARTS: the first tile and the count of those that the GPU renders at a time."""
         nir, header = lab.compile(air.assemble(source), lab.COMPUTE, samples=1, **key)
         for first, count in parts:
-            tiles = lab.Buffer(struct.pack('<10I', *count, 1, 0, *first, TILE, TILE, WIDE // TILE, HIGH // TILE))
-            lab.dispatch(nir, header, lab.record(header, lab.Heap(), buffers, tiles=(tiles.address, *threads)), (*count, 1), (*threads, 1))
+            tiles = lab.Buffer(struct.pack('<10I', *count, layers, 0, *first, TILE, TILE, WIDE // TILE, HIGH // TILE))
+            lab.dispatch(nir, header, lab.record(header, lab.Heap(), buffers, tiles=(tiles.address, *threads)), (*count, layers), (*threads, 1))
         return header
 
     def test_a_tile_reads_and_writes_its_attachments(self):
@@ -62,6 +62,26 @@ call void @air.store.implicit_imageblock.v4i32(<4 x i32> %i, i32 2, <2 x i16> %a
         want = [value[(y // TILE * TILE + TILE - 1 - y % TILE) * WIDE + x // TILE * TILE + TILE - 1 - x % TILE] for y in range(HIGH) for x in range(WIDE)]
         self.assertEqual(want, air.unpack('<4 x float>', lab.download(first, 16 * WIDE * HIGH)))
         self.assertEqual(want, air.unpack('<4 x i32>', lab.download(second, 16 * WIDE * HIGH)))
+
+    def test_each_layer_has_its_tiles(self):
+        """They are behind each other in the dispatch, of which the function hears nothing but the number of its layer."""
+        target = self.attachment(1, RGBA32UI, air.pack('<4 x i32>', [(x, y, 7, 7) for y in range(HIGH) for x in range(WIDE)]), layers=3)
+        self.run_tiles(function('''%c = call <4 x i32> @air.load.implicit_imageblock.v4i32(i32 1, <2 x i16> %at, i32 0, i16 0)
+%z0 = extractelement <3 x i32> %group, i32 2
+%z1 = extractelement <3 x i32> %groups, i32 2
+%z2 = extractelement <3 x i32> %place, i32 2
+%z3 = shl i32 %z0, 8
+%z4 = shl i32 %z2, 16
+%z5 = or i32 %z1, %z3
+%z = or i32 %z5, %z4
+%d = insertelement <4 x i32> %c, i32 %layer, i32 2
+%e = insertelement <4 x i32> %d, i32 %z, i32 3
+call void @air.store.implicit_imageblock.v4i32(<4 x i32> %e, i32 1, <2 x i16> %at, i32 0, i16 0)''', [
+            IMAGEBLOCK, AT, ('i32 %layer', '!"air.render_target_array_index"'), ('<3 x i32> %group', '!"air.threadgroup_position_in_grid"'),
+            ('<3 x i32> %groups', '!"air.threadgroups_per_grid"'), ('<3 x i32> %place', '!"air.thread_position_in_grid"')]),
+                       parts=(((0, 0), (3, 3)), ((3, 0), (1, 3))), layers=3)
+        for layer in range(3):
+            self.assertEqual([(x, y, layer, 1) for y in range(HIGH) for x in range(WIDE)], air.unpack('<4 x i32>', lab.download(target, 16 * WIDE * HIGH, layer=layer)))
 
     def test_a_mask_without_the_sample_writes_nothing(self):
         target = self.attachment(1, RGBA8, bytes(4 * WIDE * HIGH))
@@ -280,19 +300,39 @@ ret void
   !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read_write", !"air.address_space", i32 3}, !{i32 3, !"air.thread_index_in_threadgroup"}}}
 '''
 
+    # An instance for each layer.
+    LAYERED = '''define <{ <4 x float>, i32 }> @layered(i32 %id, i32 %layer) {
+%one = icmp eq i32 %id, 1
+%two = icmp eq i32 %id, 2
+%x = select i1 %one, float 3.0, float -1.0
+%y = select i1 %two, float 3.0, float -1.0
+%p0 = insertelement <4 x float> <float 0.0, float 0.0, float 0.0, float 1.0>, float %x, i32 0
+%p = insertelement <4 x float> %p0, float %y, i32 1
+%r0 = insertvalue <{ <4 x float>, i32 }> undef, <4 x float> %p, 0
+%r = insertvalue <{ <4 x float>, i32 }> %r0, i32 %layer, 1
+ret <{ <4 x float>, i32 }> %r
+}
+!air.vertex = !{!0}
+!0 = !{ptr @layered, !{!{!"air.position"}, !{!"air.render_target_array_index"}}, !{!{i32 0, !"air.vertex_id"}, !{i32 1, !"air.instance_id"}}}
+'''
+
     def test_all_find_the_same(self):
-        pixels, sums = lab.Buffer(bytes(16 * SIZE * SIZE)), lab.Buffer(bytes(32 * 4))
-        tiles = lab.Buffer(struct.pack('<12I2Q', 2, 2, 1, 0, 0, 0, 8, 8, 2, 2, 16, 32, pixels.address, sums.address))
-        target = Target(lab.Heap())
-        draw(corners(), self.WRITES, [target], tiles=(tiles.address, 0, 0))
-        self.assertEqual([(x + y + 1.0, 100 * y + x) for y in range(SIZE) for x in range(SIZE)], [(p[0], p[3]) for p in struct.iter_unpack('<f2ei4x', pixels.bytes())])
+        """In each layer its own."""
+        layers = 2
+        pixels, sums = lab.Buffer(bytes(16 * SIZE * SIZE * layers)), lab.Buffer(bytes(32 * 4 * layers))
+        tiles = lab.Buffer(struct.pack('<12I2Q', 2, 2, layers, 0, 0, 0, 8, 8, 2, 2, 16, 32, pixels.address, sums.address))
+        target = Target(lab.Heap(), layers=layers)
+        draw(self.LAYERED, self.WRITES, [target], instances=layers, tiles=(tiles.address, 0, 0))
+        self.assertEqual([(x + y + 1.0, 100 * y + x) for y in range(SIZE) for x in range(SIZE)] * layers, [(p[0], p[3]) for p in struct.iter_unpack('<f2ei4x', pixels.bytes())])
         nir, header = lab.compile(air.assemble(self.TILE), lab.COMPUTE, samples=1)
         self.assertEqual((12, 256), (header.imageblockBytes, header.threadgroupBytes))
-        lab.dispatch(nir, header, lab.record(header, lab.Heap(), threadgroup={2: 16}, tiles=(tiles.address, 8, 8)), (2, 2, 1), (8, 8, 1))
-        draw(corners(), self.READS, [target], tiles=(tiles.address, 0, 0), threadgroup={2: 16})
+        lab.dispatch(nir, header, lab.record(header, lab.Heap(), threadgroup={2: 16}, tiles=(tiles.address, 8, 8)), (2, 2, layers), (8, 8, 1))
+        draw(self.LAYERED, self.READS, [target], instances=layers, tiles=(tiles.address, 0, 0), threadgroup={2: 16})
         total = lambda x, y: sum(100 * (y // 8 * 8 + j) + x // 8 * 8 + i for j in range(8) for i in range(8))
-        # Quads of threads are numbered one after the other, so the last pixel of the tile is across from the first.
-        self.assertEqual([(100 * (y // 8 * 8 + 7 - y % 8) + x // 8 * 8 + 7 - x % 8 + 5, x + y + 1, total(x, y), 1) for y in range(SIZE) for x in range(SIZE)], target.pixels())
+        for layer in range(layers):
+            # Quads of threads are numbered one after the other, so the last pixel of the tile is across from the first.
+            self.assertEqual([(100 * (y // 8 * 8 + 7 - y % 8) + x // 8 * 8 + 7 - x % 8 + 5, x + y + 1, total(x, y), 1) for y in range(SIZE) for x in range(SIZE)],
+                             target.pixels(layer))
 
     def test_a_fragment_function_that_returns_a_pixel(self):
         header = lab.compile(air.assemble(self.WRITES), lab.FRAGMENT)[1]

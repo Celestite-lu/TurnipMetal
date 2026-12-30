@@ -24,12 +24,15 @@ nir_def *Translator::tile() {
 }
 
 nir_def *Translator::tileMemory(nir_def *offset) {
-    nir_def *at = tile(), *row = nir_imul(&b, nir_channel(&b, at, 1), tileWords(offsetof(shader::Tiles, count), 1));
-    nir_def *place = nir_iadd(&b, nir_imul(&b, nir_iadd(&b, row, nir_channel(&b, at, 0)), tileWords(offsetof(shader::Tiles, tileBytes), 1)), offset);
+    nir_def *at = tile(), *count = tileWords(offsetof(shader::Tiles, count), 2);
+    nir_def *row = nir_iadd(&b, nir_imul(&b, nir_load_layer_id(&b), nir_channel(&b, count, 1)), nir_channel(&b, at, 1));
+    nir_def *number = nir_iadd(&b, nir_imul(&b, row, nir_channel(&b, count, 0)), nir_channel(&b, at, 0));
+    nir_def *place = nir_iadd(&b, nir_imul(&b, number, tileWords(offsetof(shader::Tiles, tileBytes), 1)), offset);
     return nir_iadd(&b, nir_pack_64_2x32(&b, tileWords(offsetof(shader::Tiles, threadgroupMemory), 2)), nir_u2u64(&b, place));
 }
 
-// What Turnip cannot know of a tile function's grid, which is the pass. The hardware numbers the tiles that it renders at a time from zero.
+// What Turnip cannot know of a tile function's grid, which is the pass. The hardware numbers the tiles that it renders at a time from zero, and
+// the layers of the pass lie behind each other.
 static bool readTiles(nir_builder *b, nir_intrinsic_instr *i, void *data) {
     auto &arguments = *static_cast<const shader::Arguments *>(data);
     b->cursor = nir_after_instr(&i->instr);
@@ -42,7 +45,10 @@ static bool readTiles(nir_builder *b, nir_intrinsic_instr *i, void *data) {
         nir_def_replace(&i->def, nir_u2uN(b, deep(loadTiles(b, shader::Stage::Compute, arguments, offsetof(shader::Tiles, count), 2), 1), i->def.bit_size));
         return true;
     case nir_intrinsic_load_workgroup_id:
-        nir_def_rewrite_uses_after(&i->def, nir_iadd(b, &i->def, deep(loadTiles(b, shader::Stage::Compute, arguments, offsetof(shader::Tiles, first), 2), 0)));
+        nir_def_rewrite_uses_after(&i->def, deep(nir_iadd(b, nir_trim_vector(b, &i->def, 2), loadTiles(b, shader::Stage::Compute, arguments, offsetof(shader::Tiles, first), 2)), 0));
+        return true;
+    case nir_intrinsic_load_layer_id:
+        nir_def_replace(&i->def, nir_channel(b, nir_load_workgroup_id(b), 2));
         return true;
     default: return false;
     }
@@ -75,7 +81,7 @@ namespace {
 
 struct Texel {
     unsigned attachment;
-    nir_def *at;                                       // in the pass
+    nir_def *at;                                       // in the pass, and its layer
 };
 Texel texelOf(const Call &c, unsigned first) {         // the operands from there: the attachment, the coordinate in the tile
     if (!c.t.isTile()) c.refuse("is only there in a tile function of a render pass");
@@ -85,7 +91,8 @@ Texel texelOf(const Call &c, unsigned first) {         // the operands from ther
     if (attachment > 7) c.refuse("names colour attachment " + std::to_string(attachment) + ", above Metal's limit");
     auto *b = c.b();
     nir_def *corner = nir_imul(b, c.t.tile(), c.t.tileWords(offsetof(shader::Tiles, size), 2));
-    return {attachment, nir_pad_vec4(b, nir_iadd(b, corner, nir_u2u32(b, c.def(first + 1))))};
+    nir_def *at = nir_iadd(b, corner, nir_u2u32(b, c.def(first + 1)));
+    return {attachment, nir_pad_vec4(b, nir_vec3(b, nir_channel(b, at, 0), nir_channel(b, at, 1), nir_load_layer_id(b)))};
 }
 
 }  // namespace
@@ -97,7 +104,7 @@ Value loadImageblock(const Call &c) {
     const Texel texel = texelOf(c, 0);
     c.t.stage.readsAttachments |= 1u << texel.attachment;
     nir_def *zero = nir_imm_int(b, 0);
-    nir_def *color = nir_image_load(b, 4, 32, nir_imm_int(b, texel.attachment), texel.at, zero, zero, .image_dim = GLSL_SAMPLER_DIM_2D,
+    nir_def *color = nir_image_load(b, 4, 32, nir_imm_int(b, texel.attachment), texel.at, zero, zero, .image_dim = GLSL_SAMPLER_DIM_2D, .image_array = true,
                                     .dest_type = nir_alu_type(c.t.numberOf(texel.attachment, t) | 32));
     return {c.t.fit(c.t.decoded(texel.attachment, color), t)};
 }
@@ -111,7 +118,7 @@ Value storeImageblock(const Call &c) {
     nir_def *zero = nir_imm_int(b, 0), *color = c.t.encoded(texel.attachment, c.def(0));
     if (color->bit_size < 16) color = number == nir_type_int ? nir_i2i32(b, color) : nir_u2u32(b, color);
     auto store = [&] {
-        nir_image_store(b, nir_imm_int(b, texel.attachment), texel.at, zero, nir_pad_vec4(b, color), zero, .image_dim = GLSL_SAMPLER_DIM_2D,
+        nir_image_store(b, nir_imm_int(b, texel.attachment), texel.at, zero, nir_pad_vec4(b, color), zero, .image_dim = GLSL_SAMPLER_DIM_2D, .image_array = true,
                         .access = ACCESS_NON_READABLE, .src_type = nir_alu_type(number | color->bit_size));
     };
     if (c.name.contains(".mask.")) c.t.when(nir_test_mask(b, c.def(3), 1), store);
@@ -124,11 +131,12 @@ Value storeImageblock(const Call &c) {
 PixelBlock::PixelBlock(Translator &t) : mode(t.inPass() ? nir_var_mem_global : nir_var_mem_shared) {
     auto *b = &t.b;
     if (t.inPass()) {
-        nir_def *side = t.tileWords(offsetof(shader::Tiles, size), 2), *across = t.tileWords(offsetof(shader::Tiles, count), 1);
+        nir_def *side = t.tileWords(offsetof(shader::Tiles, size), 2), *count = t.tileWords(offsetof(shader::Tiles, count), 2), *all = nir_imul(b, side, count);
         for (unsigned i = 0; i < 2; ++i) size[i] = nir_channel(b, side, i);
         pixelBytes = t.tileWords(offsetof(shader::Tiles, pixelBytes), 1);
-        rowBytes = nir_imul(b, nir_imul(b, across, size[0]), pixelBytes);
+        rowBytes = nir_imul(b, nir_channel(b, all, 0), pixelBytes);
         start = nir_pack_64_2x32(b, t.tileWords(offsetof(shader::Tiles, imageblocks), 2));
+        start = at(b, nir_imm_int(b, 0), nir_imul(b, nir_load_layer_id(b), nir_channel(b, all, 1)));
         if (!t.isTile()) return;
         nir_def *corner = nir_imul(b, t.tile(), side);
         start = at(b, nir_channel(b, corner, 0), nir_channel(b, corner, 1));

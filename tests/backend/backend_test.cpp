@@ -184,6 +184,99 @@ static void whatIsKeptIsUsedAgain(Queue *queue) {
     fake::finishAtOnce(true);
 }
 
+// A queue may wait for an event for ever. Only what was there when its job was submitted waits with it.
+static void aWaitingQueueHoldsNothingYounger(Queue *queue) {
+    constexpr VkDeviceSize piece = 1 << 20;
+    const auto let = [](const Allocation &small, const Allocation &large, uint32_t slot) {
+        free(device, small);
+        CHECK(keep(device, large));
+        releaseSlot(device, slot);
+    };
+    trim(device, {});
+    const Allocation olderSmall = allocation(1000), olderLarge = allocation(piece);
+    const uint32_t olderSlot = reserveTexture(device, 0), olderPool = reservePool(device, 3);
+    Queue *waiting = makeQueue(device);
+    Event *event = makeEvent(device, 0);
+    const EventPoint waits[] = {{event, 1}};
+    CHECK(submit(device, waiting, {}, {}, waits, {}));
+
+    std::set<uint64_t> smalls, larges;
+    std::set<uint32_t> slots, pools;
+    for (int i = 0; i < 100; i++) {
+        const Allocation small = allocation(1000), large = allocation(piece);
+        const uint32_t slot = reserveTexture(device, 0), pool = reservePool(device, 3);
+        smalls.insert(small.address), larges.insert(large.address), slots.insert(slot), pools.insert(pool);
+        if (i) {                                       // the first ones no job uses
+            VkCommandBuffer buffer = commands();
+            CHECK(run(queue, buffer));
+            recycle(device, buffer);
+        }
+        let(small, large, slot);
+        releaseSlot(device, pool);
+        if (i == 50) let(olderSmall, olderLarge, olderSlot), releaseSlot(device, olderPool);
+    }
+    CHECK(smalls.size() == 1 && larges.size() == 1 && slots.size() == 1 && pools.size() == 1);
+    CHECK(!smalls.count(olderSmall.address) && !larges.count(olderLarge.address) && !slots.count(olderSlot) && !pools.count(olderPool));
+
+    signal(device, event, 1);
+    const Allocation small[] = {allocation(1000), allocation(1000)}, large[] = {allocation(piece), allocation(piece)};
+    const uint32_t slot[] = {reserveTexture(device, 0), reserveTexture(device, 0)}, pool[] = {reservePool(device, 3), reservePool(device, 3)};
+    CHECK(small[0].address == olderSmall.address || small[1].address == olderSmall.address);
+    CHECK(large[0].address == olderLarge.address || large[1].address == olderLarge.address);
+    CHECK((slot[0] == olderSlot || slot[1] == olderSlot) && (pool[0] == olderPool || pool[1] == olderPool));
+    for (int i = 0; i < 2; i++) let(small[i], large[i], slot[i]), releaseSlot(device, pool[i]);
+    trim(device, {});
+    freeQueue(device, waiting);
+    freeEvent(device, event);
+}
+
+// A job that is older than memory may know the sparse buffer's addresses that the memory was bound to.
+static void memoryOfASparseBufferWaitsForOlderJobs(Queue *queue) {
+    constexpr VkDeviceSize piece = 1 << 20;
+    trim(device, {});
+    const Allocation sparse = allocation(piece, Storage::Sparse);
+    Queue *waiting = makeQueue(device);
+    Event *event = makeEvent(device, 0);
+    const EventPoint waits[] = {{event, 1}};
+    CHECK(submit(device, waiting, {}, {}, waits, {}));
+    Allocation bound = allocation(piece);
+    CHECK(bindPages(device, queue, sparse, &bound, {{0, 0}}) && keep(device, bound));
+    const Allocation meanwhile = allocation(piece);
+    CHECK(meanwhile.address != bound.address);
+    signal(device, event, 1);
+    const Allocation after = allocation(piece);
+    CHECK(after.address == bound.address);
+    for (const Allocation &each : {sparse, meanwhile, after})
+        free(device, each);
+    freeQueue(device, waiting);
+    freeEvent(device, event);
+}
+
+// What two jobs may use is free once both are done, whichever is first.
+static void theLastOfItsUsersFreesMemory(Queue *queue) {
+    Queue *other = makeQueue(device);
+    Event *first = makeEvent(device, 0), *second = makeEvent(device, 0);
+    const EventPoint waits[][1] = {{{first, 1}}, {{second, 1}}};
+    const Allocation a = allocation(20000);
+    CHECK(submit(device, other, {}, {}, waits[0], {}) && submit(device, queue, {}, {}, waits[1], {}));
+    free(device, a);
+    std::vector<Allocation> others;
+    const auto reused = [&] {
+        others.push_back(allocation(20000));
+        return others.back().address == a.address;
+    };
+    CHECK(!reused());
+    signal(device, second, 1);
+    CHECK(!reused());
+    signal(device, first, 1);
+    CHECK(reused());
+    for (const Allocation &each : others)
+        free(device, each);
+    freeQueue(device, other);
+    freeEvent(device, first);
+    freeEvent(device, second);
+}
+
 static void importsKeepTheirIdentity() {
     Allocation surface, pages;
     CHECK(!importSurface(device, 42, &surface));
@@ -1416,8 +1509,8 @@ static const fake::Bo *kernels(const Allocation &a) { return fake::byHandle(tu_d
 
 static void addressesGetMemoryPageByPage(Queue *queue) {
     const uint64_t before = fake::liveBytes();
-    const Allocation sparse = allocation(64 << 20, Storage::Sparse), small = allocation(3 * pageBytes, Storage::Private, pageBytes),
-                     large = allocation(8 << 20, Storage::Private);
+    const Allocation sparse = allocation(64 << 20, Storage::Sparse);
+    Allocation small = allocation(3 * pageBytes, Storage::Private, pageBytes), large = allocation(8 << 20, Storage::Private);
     CHECK(sparse.address && !sparse.contents && !sparse.offset && sparse.bytes == 64 << 20);
     CHECK(fake::liveBytes() <= before + (64 << 20) && fake::liveBytes() >= before + (8 << 20));
     const auto &bound = kernels(sparse)->bound;
@@ -2238,6 +2331,9 @@ int main(int, char **arguments) {
     aRangeIsReusedOnceTheGpuIsDone(queue);
     largeAllocationsAreTheKernels(queue);
     whatIsKeptIsUsedAgain(queue);
+    aWaitingQueueHoldsNothingYounger(queue);
+    memoryOfASparseBufferWaitsForOlderJobs(queue);
+    theLastOfItsUsersFreesMemory(queue);
     importsKeepTheirIdentity();
     addressesGetMemoryPageByPage(queue);
     tilesAreWhereTheHardwareLooks();

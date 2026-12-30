@@ -43,6 +43,8 @@ struct Allocation {
     uint64_t address;
     void *contents;                                    // only of Shared, Cached and importPages
     Block *block;                                      // null for an allocation with its own memory
+    uint64_t since;                                    // the newest job when it was made: none up to that one uses it. Zero once
+                                                       // bindPages had it, for an older job may use the sparse addresses
 };
 
 // Zeroed. Small requests share memory; large ones have their own. free may be called while the GPU still uses the memory.
@@ -260,7 +262,7 @@ constexpr uint32_t pageBytes = 4096;
 struct PageBinding { uint32_t page, memory; };         // a page of the addresses, and the one of the memory that it gets
 
 // Submits a job as submit does: it gives those pages of ADDRESSES memory, or takes away what they have when MEMORY is null. No page twice.
-uint64_t bindPages(Device *, Queue *, const Allocation &addresses, const Allocation *memory, std::vector<PageBinding>);
+uint64_t bindPages(Device *, Queue *, const Allocation &addresses, Allocation *memory, std::vector<PageBinding>);
 
 // An image that gets its memory tile by tile is made with VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT and bound to the start of Sparse addresses.
 // Memory has the same texels in tiles of the same shape, whichever image and level they are of.

@@ -37,15 +37,17 @@ static tu_device_memory *takeKept(Device *d, VkDeviceSize bytes, uint32_t type) 
     tu_device_memory *memory;
     {
         std::lock_guard lock(kept.mutex);
-        const auto busy = std::ranges::partition_point(kept.pieces, [d](const Kept::Piece &one) { return state(d).jobs.done(one.job); });
-        auto best = busy;
-        for (auto one = kept.pieces.begin(); one != busy; ++one) {
+        if (kept.pieces.empty())
+            return nullptr;
+        const Jobs::Unfinished unfinished(state(d).jobs);
+        auto best = kept.pieces.end();
+        for (auto one = kept.pieces.begin(); one != kept.pieces.end(); ++one) {
             const VkDeviceSize has = one->memory->size;
             if (one->memory->vk.memory_type_index == type && has >= bytes && has <= bytes + bytes / 8 &&
-                (best == busy || has < best->memory->size))
+                (best == kept.pieces.end() || has < best->memory->size) && !unfinished.newest(one->users))
                 best = one;
         }
-        if (best == busy)
+        if (best == kept.pieces.end())
             return nullptr;
         memory = kept.take(best);
     }
@@ -77,14 +79,12 @@ static bool allocateWhole(Device *d, VkDeviceSize bytes, Storage storage, Alloca
         memory = tu_device_memory_from_handle(handle);
     }
     *out = {.memory = tu_device_memory_to_handle(memory), .bytes = memory->size, .address = memory->iova,
-            .contents = memory->bo && storage != Storage::Private ? memory->bo->map : nullptr};
+            .contents = memory->bo && storage != Storage::Private ? memory->bo->map : nullptr, .since = state(d).jobs.newest()};
     return true;
 }
 
 static void reuse(Device *d, Pool &pool) {
-    while (!pool.freed.empty() && state(d).jobs.done(pool.freed.front().job)) {
-        const Pool::Range range = pool.freed.front();
-        pool.freed.pop_front();
+    pool.freed.collect(state(d).jobs, [&](const Pool::Range &range) {
         util_vma_heap_free(&range.block->ranges, range.address, range.bytes);
         if (range.block->ranges.free_size == blockBytes && pool.blocks.size() > 1) {
             std::erase(pool.blocks, range.block);
@@ -92,7 +92,7 @@ static void reuse(Device *d, Pool &pool) {
             free(d, range.block->whole);
             delete range.block;
         }
-    }
+    });
 }
 
 static bool allocateRange(Device *d, VkDeviceSize bytes, VkDeviceSize alignment, Storage storage, Allocation *out) {
@@ -122,7 +122,7 @@ static bool allocateRange(Device *d, VkDeviceSize bytes, VkDeviceSize alignment,
     char *contents = static_cast<char *>(block->whole.contents) + offset;
     memset(contents, 0, taken);
     *out = {.memory = block->whole.memory, .offset = offset, .bytes = bytes, .address = address,
-            .contents = storage == Storage::Private ? nullptr : contents, .block = block};
+            .contents = storage == Storage::Private ? nullptr : contents, .block = block, .since = state(d).jobs.newest()};
     return true;
 }
 
@@ -179,7 +179,7 @@ void free(Device *d, const Allocation &allocation) {
     }
     Pool &pool = allocation.block->cached ? state(d).cached : state(d).writeCombined;
     std::lock_guard lock(pool.mutex);
-    pool.freed.push_back({state(d).jobs.newest(), allocation.block, allocation.address, align64(allocation.bytes, cacheLine)});
+    pool.freed.add({allocation.since, state(d).jobs.newest()}, {allocation.block, allocation.address, align64(allocation.bytes, cacheLine)});
 }
 
 bool keep(Device *d, const Allocation &allocation) {
@@ -191,7 +191,8 @@ bool keep(Device *d, const Allocation &allocation) {
     std::vector<tu_device_memory *> excess;            // freed without the lock
     {
         std::lock_guard lock(kept.mutex);
-        kept.pieces.push_back({tu_device_memory_from_handle(allocation.memory), state(d).jobs.newest(), std::chrono::steady_clock::now()});
+        kept.pieces.push_back({tu_device_memory_from_handle(allocation.memory), {allocation.since, state(d).jobs.newest()},
+                               std::chrono::steady_clock::now()});
         kept.bytes += allocation.bytes;
         while (kept.bytes > mostKept)
             excess.push_back(kept.take(kept.pieces.begin()));

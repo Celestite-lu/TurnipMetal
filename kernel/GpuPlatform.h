@@ -71,6 +71,7 @@ public:
     void unlock() {IOSimpleLockUnlockEnableInterrupt(lock_,interrupts_);}
 };
 #else
+#include <functional>
 #include <mutex>
 struct GpuCall;
 uint64_t GpuNow(void);
@@ -86,12 +87,14 @@ bool GpuCallEnterDelayed(GpuCall *call,uint64_t deadline);
 bool GpuCallCancel(GpuCall *call);
 void GpuSleepUs(uint32_t microseconds);
 void GpuDelayUs(uint32_t microseconds);
+/* A test's, called whenever a mutex was let go of. Set while no other thread runs. */
+inline std::function<void(const void *mutex)> HostUnlocked;
 class GpuMutex {
     std::mutex m_;
 public:
     bool init() {return true;}
     void lock() {m_.lock();}
-    void unlock() {m_.unlock();}
+    void unlock() {m_.unlock();if(HostUnlocked)HostUnlocked(this);}
 };
 using GpuSpin=GpuMutex;
 #endif

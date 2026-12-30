@@ -39,15 +39,16 @@ struct GpuBuffer {
     bool made=false;                                   /* the driver's pages, not a task's */
     GpuPurge wanted=GpuPurge::Keep,applied=GpuPurge::Keep;
     bool closed=false;
-    uint64_t after=0;                                  /* idle once the jobs up to this one are done */
-    GpuBuffer *next=nullptr,**idle_at=nullptr;         /* idle_at: what points here on the connection's idle list */
+    uint64_t since=0;                                  /* its connection's jobs up to this one came before it and cannot reach it */
+    GpuBuffer *next=nullptr,**idle_at=nullptr;         /* idle_at: what points here on the idle list it is on */
     /* Under pages_. A sparse buffer has no memory of its own: bound says of each page whose it is, or null. bindings counts the pages of
      * sparse ones that are this buffer's, which stays as long as there are any. */
     GpuBuffer **bound=nullptr;
     uint64_t bindings=0;
     bool kept=false;                                   /* a job binds it, or did: it stays backed */
 
-    void unlinkIdle();                                 /* under the device lock */
+    void linkIdle(GpuBuffer *&list) {next=list;idle_at=&list;if(next)next->idle_at=&next;list=this;}   /* under the device lock */
+    void unlinkIdle() {*idle_at=next;if(next)next->idle_at=idle_at;idle_at=nullptr;next=nullptr;}
     /* What a sparse one costs: its tables and bound, eight bytes a page each. */
     static uint64_t sparseBytes(uint64_t bytes) {return (bytes/256+GpuPageSize-1)&~uint64_t(GpuPageSize-1);}
 };
@@ -97,7 +98,7 @@ struct GpuConnection {
     uint64_t used=0;                                   /* the GPU time its jobs have had, as GpuRings counts it */
     uint32_t unfinished=0,hangs=0;
     uint64_t hung_at=0;
-    GpuBuffer *idle=nullptr,**idle_last=&idle;         /* closed, or to be made purgeable, once the GPU is done with them */
+    GpuBuffer *idle=nullptr;                           /* closed, or to be made purgeable, and the GPU is done with them */
     uint64_t bytes=0;                                  /* of wired buffers */
     GpuConnection *next=nullptr;
 
@@ -191,8 +192,7 @@ private:
     IOReturn addTimelineLocked(GpuConnection *,GpuTimeline *,GpuHandleEntry::Kind,uint64_t *handle,uint32_t *slot);
     void dropHandleLocked(GpuConnection *,GpuHandleEntry &);
     void dropViewLocked(GpuView *);
-    void whenIdleLocked(GpuBuffer *);
-    uint64_t doneUpTo(const GpuConnection *c) const {return c->first?c->first->serial-1:c->submitted;}
+    static void whenIdleLocked(GpuBuffer *,GpuJob *last);
     GpuBuffer *newBuffer(GpuConnection *);
     IOReturn back(GpuBuffer *);                        /* wires and maps; the bytes are charged */
     void unback(GpuBuffer *);

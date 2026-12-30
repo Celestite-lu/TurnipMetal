@@ -40,6 +40,7 @@ GpuBuffer *GpuDevice::newBuffer(GpuConnection *c)
     if(!b)return nullptr;
     b->owner=c;b->range.owner=c->id;
     GpuHeld held(lock_);
+    b->since=c->submitted;
     ++c->references;
     return b;
 }
@@ -79,7 +80,7 @@ void GpuDevice::assign(GpuBuffer *sparse,const GpuBindRange &range,GpuBuffer *me
         if(memory)++memory->bindings;
         if(!before || --before->bindings)continue;
         GpuHeld held(lock_);
-        if(before->closed)whenIdleLocked(before);
+        if(before->closed)whenIdleLocked(before,before->owner->last);
     }
 }
 void GpuDevice::rebind()
@@ -166,23 +167,12 @@ IOReturn GpuDevice::createBo(GpuConnection *c,void *task,const GpuBoCreate &requ
     }
     return status;
 }
-void GpuBuffer::unlinkIdle()
+/* last: the newest unfinished job that could use it. When that is done the next older one takes over, down to the first since the buffer
+ * was made: a queue that waits for long holds up nothing that is younger than its jobs. */
+void GpuDevice::whenIdleLocked(GpuBuffer *b,GpuJob *last)
 {
-    *idle_at=next;
-    if(next)next->idle_at=idle_at;else owner->idle_last=idle_at;
-    idle_at=nullptr;next=nullptr;
-}
-void GpuDevice::whenIdleLocked(GpuBuffer *b)
-{
-    GpuConnection *c=b->owner;
-    b->after=c->submitted;
-    if(b->idle_at) {
-        /* giveBack() stops at the first buffer still in use. */
-        if(!b->next || b->after<=b->next->after)return;
-        b->unlinkIdle();
-    }
-    b->idle_at=c->idle_last;
-    *c->idle_last=b;c->idle_last=&b->next;
+    if(b->idle_at)b->unlinkIdle();
+    b->linkIdle(last && last->serial>b->since?last->idle:b->owner->idle);
 }
 IOReturn GpuDevice::setBoState(GpuConnection *c,const GpuBoState &request,uint32_t *before)
 {
@@ -208,7 +198,7 @@ IOReturn GpuDevice::setBoState(GpuConnection *c,const GpuBoState &request,uint32
             else {
                 *before=uint32_t(b->wanted);
                 b->wanted=state;
-                if(state!=GpuPurge::Keep && b->applied==GpuPurge::Keep)whenIdleLocked(b);
+                if(state!=GpuPurge::Keep && b->applied==GpuPurge::Keep)whenIdleLocked(b,c->last);
             }
         }
         if(missing || !b || b->applied==GpuPurge::Keep)continue;
@@ -369,12 +359,11 @@ bool GpuDevice::giveBack()
     GpuHeld pages(pages_);
     GpuBuffer *b=nullptr;
     GpuSurface *gone=nullptr,*cold=nullptr;
+    bool closed=false;                                 /* else its program may still close it, which brings it back here */
     {
         GpuHeld held(lock_);
-        for(GpuConnection *c=connections_;c && !b;c=c->next)if(c->idle && c->idle->after<=doneUpTo(c)) {
-            b=c->idle;
-            b->unlinkIdle();
-        }
+        for(GpuConnection *c=connections_;c && !b;c=c->next)b=c->idle;
+        if(b) {b->unlinkIdle();closed=b->closed;}
         if(!b)for(GpuSurface **at=&surfaces_;*at;at=&(*at)->next) {
             GpuSurface *s=*at;
             if(s->jobs)continue;
@@ -383,7 +372,7 @@ bool GpuDevice::giveBack()
         }
     }
     if(b) {
-        if(b->closed) {if(!b->bindings)destroy(b);}    /* else assign() brings it back */
+        if(closed) {if(!b->bindings)destroy(b);}       /* else assign() brings it back */
         else if(b->wanted!=GpuPurge::Keep && b->applied==GpuPurge::Keep) {unback(b);b->memory.purge(b->wanted);b->applied=b->wanted;}
     } else if(gone)destroy(gone);
     else if(cold) {

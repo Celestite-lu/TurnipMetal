@@ -159,6 +159,40 @@ static void purgeable()
     CHECK(rig.device.setBoState(a.c,{pages.handle,GpuBoEmpty,0},&before)==kIOReturnBadArgument);
 }
 
+/* A queue may wait for an event for ever. What was made after its jobs were submitted goes once the jobs since then are done, whatever order
+ * they end in; what they might use stays. */
+static void youngerThanAWait()
+{
+    Rig rig;
+    Client a(rig);
+    const auto stuck=a.queue(),q=a.queue(),third=a.queue();
+    const auto never=a.event(),late=a.event();
+    const auto older=a.bo();
+    a.submit(stuck.handle,{{a.ib(1)},{},{{never.handle,1}}});
+    const auto unused=a.bo(),used=a.bo(),purged=a.bo();
+    a.submit(third.handle,{{a.ib(2)},{},{{late.handle,1}}});
+    a.submit(q.handle,{{a.ib(3)}});
+    const uint64_t held=rig.device.wiredBytes();
+    uint32_t before;
+    for(const auto &b:{older,used})CHECK(!rig.device.closeHandle(a.c,b.handle));
+    CHECK(!rig.device.setBoState(a.c,{purged.handle,GpuBoEmpty,0},&before));
+    const auto young=a.bo();
+    CHECK(!rig.device.closeHandle(a.c,young.handle));
+    rig.settle();
+    CHECK(!rig.reach(young.iova) && rig.device.wiredBytes()==held);   /* no job since */
+    rig.run();
+    CHECK(rig.ran==Tags{3} && rig.reach(used.iova) && rig.reach(purged.iova));   /* the newer job is done, the one before it is not */
+    CHECK(!rig.device.signal(a.c,{late.handle,1}));
+    rig.run();
+    CHECK((rig.ran==Tags{3,2}) && !rig.reach(used.iova) && !rig.reach(purged.iova) && rig.reach(older.iova) && rig.device.wiredBytes()==held-2*Page);
+    CHECK(!rig.device.closeHandle(a.c,unused.handle));
+    rig.settle();
+    CHECK(!rig.reach(unused.iova) && rig.reach(older.iova));
+    CHECK(!rig.device.signal(a.c,{never.handle,1}));
+    rig.run();
+    CHECK(rig.ran.back()==1 && !rig.reach(older.iova));
+}
+
 /* A program wants its pages back while the sweeper takes them away: they are paid for again. */
 static void purgeRace()
 {
@@ -181,6 +215,28 @@ static void purgeRace()
     CHECK(!rig.device.closeHandle(a.c,b.handle));
     rig.settle();
     CHECK(!rig.device.wiredBytes());
+}
+
+/* A program lets go of a buffer whose pages are being taken away: at every moment at which the device's lock is free. */
+static void closedInTheSweep()
+{
+    bool all=false;
+    for(unsigned moment=1;!all;++moment) {
+        Rig rig;
+        Client a(rig);
+        const GpuBoCreated b=a.bo();
+        const void *lock=nullptr;
+        HostUnlocked=[&](const void *mutex) {lock=mutex;};
+        CHECK(rig.device.closeHandle(a.c,0));          /* takes no other */
+        unsigned left=moment;
+        HostUnlocked=[&](const void *mutex) {if(mutex==lock && left && !--left)CHECK(!rig.device.closeHandle(a.c,b.handle));};
+        uint32_t before;
+        CHECK(!rig.device.setBoState(a.c,{b.handle,GpuBoVolatile,0},&before));
+        rig.settle();
+        HostUnlocked=nullptr;
+        all=left;                                      /* the sweep was over before */
+        CHECK(!rig.device.wiredBytes() && rig.device.closeHandle(a.c,b.handle)==(all?kIOReturnSuccess:kIOReturnBadArgument));
+    }
 }
 
 static void surfaces()
@@ -1134,7 +1190,7 @@ static void clocks()
 int main()
 {
     std::setvbuf(stdout,nullptr,_IONBF,0);
-    memory();closing();imports();budget();idleOrder();purgeable();purgeRace();surfaces();surfacePages();
+    memory();closing();imports();budget();idleOrder();youngerThanAWait();purgeable();purgeRace();closedInTheSweep();surfaces();surfacePages();
     order();surfaceOrder();promises();governor();limits();fairness();desktop();awaited();across();zeros();cpuLocks();surfacePurge();
     waiting();polledFence();sharedEvents();dying();
     recoveryOfQueues();skippedWriter();recoveryLimits();recovery();recoveryOfBoth();endless();lostWriters();asleep();recovering();refusals();clocks();

@@ -139,7 +139,11 @@ bool useCommonOperations(nir_builder *b, nir_alu_instr *alu, void *) {
     nir_def *result;
     switch (alu->op) {
     case nir_op_ffma: result = nir_ffma_weak(b, x(0), x(1), x(2)); break;
-    case nir_op_fmulz: result = nir_fmul(b, x(0), x(1)); break;
+    case nir_op_fmulz: {                               // zero beside zero, also of infinity and NaN
+        nir_def *zero = nir_ior(b, nir_feq_imm(b, x(0), 0), nir_feq_imm(b, x(1), 0));
+        result = nir_bcsel(b, zero, nir_imm_float(b, 0), nir_fmul(b, x(0), x(1)));
+        break;
+    }
     case nir_op_ubfe: result = nir_ubitfield_extract(b, x(0), x(1), x(2)); break;
     case nir_op_ibfe: result = nir_ibitfield_extract(b, x(0), x(1), x(2)); break;
     case nir_op_ufind_msb_rev: {

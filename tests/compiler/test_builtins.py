@@ -477,6 +477,16 @@ class Builtins(unittest.TestCase):
         for g, (row, w) in zip(got, rows.items()):
             self.assertClose(g, w, 1e-6, f'{row}')
 
+    def test_products_that_are_zero_beside_zero(self):
+        """The compiler makes one operation of two such choices and their product."""
+        body = '''%a = fcmp oeq float %x0, 0.0
+%b = fcmp oeq float %x1, 0.0
+%c = select i1 %b, float 0.0, float %x0
+%d = select i1 %a, float 0.0, float %x1
+%r0 = fmul nsz float %c, %d'''
+        got, = self.evaluate(body, [F, F], [F], [[inf, 0.0, nan, -0.0, inf, 3.0], [0.0, -inf, 0.0, nan, 2.0, -2.0]])
+        self.assertEqual([0.0, 0.0, 0.0, 0.0, inf, -6.0], got)
+
     def test_coordinate_limits(self):
         """A precise function has them in a module of fast math too. Halves have the fast functions only, which leave infinities out."""
         angles = {'atan': math.atan, 'atanpi': lambda y: math.atan(y) / math.pi, 'atan2': math.atan2, 'atan2pi': lambda y, x: math.atan2(y, x) / math.pi}

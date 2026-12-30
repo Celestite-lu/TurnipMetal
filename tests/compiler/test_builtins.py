@@ -345,6 +345,26 @@ class Builtins(unittest.TestCase):
                 worst = max((abs(g - expected(*row)) / 2.0 ** (max(math.frexp(expected(*row))[1], -125) - 24), row, g) for row, g in zip(zip(*(air.unpack(F, air.pack(F, c)) for c in columns)), got))
                 self.assertLessEqual(worst[0], limit, worst)
 
+    def test_fmod_across_exponents(self):
+        large, tiny = float.fromhex('0x1.fffffep127'), 2.0 ** -149
+        rows = [(2**28, 3), (-2**28, 3), (-2**28, -2), (large, 2**-126), (large, 11 * tiny), (5 * tiny, 2 * tiny), (-tiny, 1), (-1, inf)]
+        invalid = [(1, 0), (inf, 3), (nan, 1), (1, nan), (inf, inf), (inf, nan)]
+        self.assertBits('fmod.f32', [F, F], F, rows + invalid, [math.fmod(x, y) for x, y in rows] + [nan] * len(invalid), 32)
+        # Gaps of 1, 7, 8 and 253 bits. The shorter reductions must stop changing while the last lane continues.
+        row = ((-9, 2**9, 2**10, large), (7, 7, 7, 11 * tiny))
+        self.check({'fmod.v4f32': ([V4, V4], V4, [row], lambda x, y: tuple(map(math.fmod, x, y)), 0)})
+
+    def test_fmod_near_multiples(self):
+        """A quotient that is one too small leaves more than a float holds."""
+        rows = []
+        while len(rows) < 1 << 14:
+            y = single(random.uniform(1, 2) * 2.0 ** random.randrange(-60, 60))
+            x = single(random.randrange(1, 1 << random.randrange(1, 25)) * y) * (1 + random.randrange(-1, 2) * 2.0 ** -23)
+            rows.append((single(x), y))
+        got, = self.evaluate('%r0 = call float @air.fmod.f32(float %x0, float %x1)', [F, F], [F], [list(c) for c in zip(*rows)],
+                             'declare float @air.fmod.f32(float, float)', threads=64)
+        self.assertEqual([], [(x, y, g) for (x, y), g in zip(rows, got) if g != math.fmod(x, y)])
+
     def test_large_half_turns(self):
         large = float.fromhex('0x1.fffffep127')
         rows = [(2**24 - 1,), (2**24,), (2**127,), (-2**127,), (large,), (-large,), (inf,), (-inf,), (nan,)]

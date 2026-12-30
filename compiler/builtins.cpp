@@ -230,44 +230,6 @@ nir_def *exponentialLessOne(nir_builder *b, nir_def *x) {
 nir_def *exponentOf(nir_builder *b, nir_def *x) {
     return nir_bcsel(b, nir_feq_imm(b, x, 0), like(b, x, -INFINITY), nir_i2fN(b, nir_iadd_imm(b, nir_frexp_exp(b, x), -1), x->bit_size));
 }
-// Rounding x/y to float can turn a near tie into a tie. Reduce the significands modulo twice the divisor to keep the quotient's parity.
-Value remainder(const Call &c) {
-    nir_builder *b = c.b();
-    Exact exact(b);
-    nir_def *x = c.def(0), *a = nir_iand_imm(b, x, 0x7fffffff), *d = nir_iand_imm(b, c.def(1), 0x7fffffff);
-    // Each magnitude is an integer times 2^(e-149), including subnormals. Two places above the dividend already puts it below half.
-    auto exponent = [&](nir_def *v) { return nir_iadd_imm(b, nir_umax_imm(b, nir_ushr_imm(b, v, 23), 1), -1); };
-    nir_def *ex = exponent(a), *ey = exponent(d), *base = nir_umin(b, ex, ey);
-    nir_def *n = nir_isub(b, a, nir_ishl_imm(b, ex, 23)), *m = nir_isub(b, d, nir_ishl_imm(b, ey, 23));
-    m = nir_ishl(b, nir_umax_imm(b, m, 1), nir_umin_imm(b, nir_isub(b, ey, base), 2));
-    nir_def *period = nir_ishl_imm(b, m, 1);
-
-    // When the dividend needs shifting, the residue has at most 25 bits, leaving room for seven more at a time.
-    auto *type = glsl_vector_type(GLSL_TYPE_UINT, x->num_components);
-    auto *rest = nir_local_variable_create(b->impl, type, "residue"), *left = nir_local_variable_create(b->impl, type, "shift");
-    const unsigned mask = nir_component_mask(x->num_components);
-    nir_store_var(b, rest, n, mask);
-    nir_store_var(b, left, nir_isub(b, ex, base), mask);
-    c.t.repeatWhile([&] { return nir_bany(b, nir_ugt_imm(b, nir_load_var(b, left), 7)); }, [&] {
-        nir_def *shift = nir_load_var(b, left), *step = nir_umin_imm(b, shift, 7);
-        nir_store_var(b, rest, nir_umod(b, nir_ishl(b, nir_load_var(b, rest), step), period), mask);
-        nir_store_var(b, left, nir_isub(b, shift, step), mask);
-    });
-    nir_def *r = nir_umod(b, nir_ishl(b, nir_load_var(b, rest), nir_load_var(b, left)), period);
-    nir_def *odd = nir_uge(b, r, m);
-    r = nir_bcsel(b, odd, nir_isub(b, r, m), r);
-    nir_def *twice = nir_ishl_imm(b, r, 1);
-    nir_def *up = nir_ior(b, nir_ult(b, m, twice), nir_iand(b, odd, nir_ieq(b, twice, m)));
-    r = nir_bcsel(b, up, nir_isub(b, r, m), r);
-
-    // The residual fits in 24 bits. Assemble subnormals directly where the hardware may flush the product to zero.
-    nir_def *mag = nir_iabs(b, r), *scale = nir_ishl_imm(b, nir_iadd_imm(b, base, 1), 23);
-    nir_def *result = nir_fmul(b, nir_fmul_imm(b, nir_u2f32(b, mag), 0x1p-23), scale);
-    result = nir_bcsel(b, nir_ult_imm(b, result, 0x800000), nir_ishl(b, mag, nir_umin_imm(b, base, 23)), result);
-    result = nir_ior(b, result, nir_iand_imm(b, nir_ixor(b, x, r), 0x80000000));
-    nir_def *invalid = nir_ior(b, nir_uge_imm(b, a, 0x7f800000), nir_ior(b, nir_ugt_imm(b, d, 0x7f800000), nir_ieq_imm(b, d, 0)));
-    return {nir_bcsel(b, invalid, nir_imm_float(b, NAN), nir_bcsel(b, nir_ieq_imm(b, d, 0x7f800000), x, result))};
-}
 nir_def *median(nir_builder *b, nir_def **x, nir_def *(*least)(nir_builder *, nir_def *, nir_def *), nir_def *(*greatest)(nir_builder *, nir_def *, nir_def *)) {
     return greatest(b, least(b, greatest(b, x[0], x[1]), x[2]), least(b, x[0], x[1]));
 }
@@ -664,12 +626,13 @@ using Emit = Value (*)(const Call &);
 // Of NaN and a number they choose the number, also with fast math: shaders clamp what pow() makes of a negative number.
 #define N(expression) A((Math(b, nir_fp_preserve_nan), expression))
 #define M(expression) arithmetic<[](nir_builder *b, nir_def **x) -> nir_def * { return (void)b, expression; }, true>
+#define R(function) [](const Call &c) -> Value { return {function(c.t, c.def(0), c.def(1))}; }
 #define S(attribute) [](const Call &c) -> Value { return system(c, attribute); }
 
 // Those of 32-bit floats, by name without type, that differ from their fast_ form.
 const std::unordered_map<std::string_view, Emit> &preciseTable() {
     static const std::unordered_map<std::string_view, Emit> entries = {
-        {"sqrt", A(precise::squareRoot(b, x[0]))}, {"fmod", A(precise::remainder(b, x[0], x[1]))}, {"remainder", remainder},
+        {"sqrt", A(precise::squareRoot(b, x[0]))}, {"fmod", R(precise::remainder)}, {"remainder", R(precise::nearestRemainder)},
         {"exp", A(precise::exponential(b, x[0]))}, {"exp10", A(precise::powerOfTen(b, x[0]))},
         {"sinh", A(hyperbolicSine(b, x[0], precise::exponential(b, nir_fabs(b, x[0]))))}, {"cosh", A(hyperbolicCosine(b, precise::exponential(b, nir_fabs(b, x[0]))))},
         {"pow", A(power(b, x[0], x[1], precise::powerOfMagnitude(b, x[0], x[1])))}, {"powr", A(precise::powerOfMagnitude(b, x[0], x[1]))},
@@ -878,6 +841,7 @@ const std::unordered_map<std::string_view, Emit> &table() {
 #undef A
 #undef N
 #undef M
+#undef R
 #undef S
 
 // Families whose names go on with a shape, tried in order when the table has no entry.

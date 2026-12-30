@@ -98,11 +98,12 @@ void GpuDelayUs(uint32_t microseconds);
 bool GpuMemoryShort(void);
 /* A test's, called whenever a mutex was let go of. Set while no other thread runs. */
 inline std::function<void(const void *mutex)> HostUnlocked;
+/* As with XNU's (lck_mtx_lock_fastpath in osfmk/kern/lock_mtx.c), an owner that takes it again is behind those who wait for it. */
 class GpuMutex {
-    std::mutex m_;
+    std::mutex next_,m_;
 public:
     bool init() {return true;}
-    void lock() {m_.lock();}
+    void lock() {const std::lock_guard<std::mutex> turn(next_);m_.lock();}
     void unlock() {m_.unlock();if(HostUnlocked)HostUnlocked(this);}
 };
 using GpuSpin=GpuMutex;

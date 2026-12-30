@@ -325,6 +325,43 @@ static void surfacePages()
     CHECK(rig.ran.back()==6 && !pages.wired && !Rig::surfaces()[7]->references);
 }
 
+/* A submission waits for one table that another thread fills or clears, not for all of a large surface. */
+static void besideALargeSurface()
+{
+    constexpr uint64_t Bytes=UINT64_C(200)<<20;
+    Rig rig;
+    Client a(rig,"a"),b(rig,"b");
+    Rig::surface(1,Bytes,{&a.task});
+    const auto s=a.import(1);
+    const auto q=a.queue(),theirs=b.queue();
+    const GpuIb ib=b.ib(1);
+    const auto use=[&] {a.submit(q.handle,{{},{{s.handle,GpuSurfaceRead,0}}});};
+    use();
+    rig.run();
+    const uint64_t *const first=rig.leaf(s.iova),*const last=rig.leaf(s.iova+Bytes-Page);
+    const auto valid=[](const uint64_t *leaf) {return __atomic_load_n(leaf,__ATOMIC_ACQUIRE)!=0;};
+    /* The other program submits once the first page has changed: whether the last one had not when that was done. */
+    const auto beside=[&](auto change) {
+        const bool before=valid(first);
+        bool during=false;
+        std::thread program([&] {
+            while(valid(first)==before)std::this_thread::yield();
+            b.submit(theirs.handle,{{ib}});
+            during=valid(last)==before;
+        });
+        change();
+        program.join();
+        rig.run();
+        return during;
+    };
+    bool unmapped=false,mapped=false;
+    for(int i=0;i<20 && !(unmapped && mapped);++i) {   /* a busy host may keep the other thread from running in time */
+        unmapped|=beside([&] {rig.squeeze();});
+        mapped|=beside([&] {use();rig.settle();});
+    }
+    CHECK(unmapped && mapped);
+}
+
 /* To wire a large surface again takes milliseconds: one that no job names keeps its pages until the memory is needed. */
 static void idleSurfaces()
 {
@@ -1268,7 +1305,8 @@ static void clocks()
 int main()
 {
     std::setvbuf(stdout,nullptr,_IONBF,0);
-    memory();closing();imports();budget();idleOrder();youngerThanAWait();purgeable();purgeRace();closedInTheSweep();surfaces();surfacePages();idleSurfaces();renderServerFirst();
+    memory();closing();imports();budget();idleOrder();youngerThanAWait();purgeable();purgeRace();closedInTheSweep();surfaces();surfacePages();
+    besideALargeSurface();idleSurfaces();renderServerFirst();
     order();surfaceOrder();promises();governor();limits();fairness();desktop();awaited();across();zeros();cpuLocks();surfacePurge();
     waiting();polledFence();sharedEvents();dying();
     recoveryOfQueues();skippedWriter();recoveryLimits();recovery();recoveryOfBoth();endless();lostWriters();asleep();recovering();refusals();clocks();

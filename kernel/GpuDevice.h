@@ -119,6 +119,8 @@ public:
     /* A program hears of what the render server's reserve, and as much again for the windows and the other programs, leave. */
     void info(const GpuConnection *c,GpuInfo *out) const {*out=config_.info;if(!c->render_server)out->budget_bytes-=2*config_.render_reserve;}
     IOReturn createBo(GpuConnection *,void *task,const GpuBoCreate &,GpuBoCreated *);
+    /* For a client in the kernel that has the surface at hand: takes its reference to it (GpuServices::surface). */
+    IOReturn useSurface(GpuConnection *,void *surface,IOMemoryDescriptor *,uint64_t offset,uint64_t bytes,GpuBoCreated *);
     IOReturn setBoState(GpuConnection *,const GpuBoState &,uint32_t *before);
     IOReturn createQueue(GpuConnection *,GpuQueueCreated *);
     IOReturn createEvent(GpuConnection *,GpuTimeline *shared,uint64_t initial,GpuEventCreated *);

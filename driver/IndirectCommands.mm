@@ -27,9 +27,13 @@ adreno::CommandRangeInMemory rangeFromGPU(AdrenoIndirectCommands *commands, uint
     return {commands->_buffer->_address, stride, range, {scratch.contents, scratch.address}, count};
 }
 
+// Whether a command's packets have the pipeline that the CPU chose for it. The CPU is slow to read the packets themselves.
+enum class Chosen : uint8_t { Nothing, Waits, Placed, Refused };       // Refused: they cannot bring it
+
 @implementation AdrenoIndirectCommands {
 @package
     std::vector<id> _pipelines;                        // of each command, unless they inherit the encoder's
+    std::vector<Chosen> _chosen;                       // as many; of dispatches, whose pipelines are there from the start, Nothing
 }
 
 - (instancetype)initWithDevice:(AdrenoDevice *)device
@@ -59,7 +63,10 @@ adreno::CommandRangeInMemory rangeFromGPU(AdrenoIndirectCommands *commands, uint
     _buffer = buffer;
     adreno::clear(_layout, _buffer.contents, _buffer->_address);
     _inheritsPipeline = descriptor.inheritPipelineState;
-    if (!_inheritsPipeline) _pipelines.resize(count);
+    if (!_inheritsPipeline) {
+        _pipelines.resize(count);
+        _chosen.resize(count);
+    }
     return self;
 }
 
@@ -84,14 +91,19 @@ adreno::CommandRangeInMemory rangeFromGPU(AdrenoIndirectCommands *commands, uint
 }
 
 - (void)forget:(NSRange)range {
-    for (NSUInteger i = range.location; i < std::min(NSMaxRange(range), _pipelines.size()); i++) _pipelines[i] = nil;
+    for (NSUInteger i = range.location; i < std::min(NSMaxRange(range), _pipelines.size()); i++) {
+        _pipelines[i] = nil;
+        _chosen[i] = Chosen::Nothing;
+    }
 }
 - (void)recall:(NSRange)range of:(AdrenoIndirectCommands *)other at:(NSUInteger)index {
-    if (NSMaxRange(range) <= other->_pipelines.size() && index + range.length <= _pipelines.size())
+    [other placePipelines:range];                      // for the GPU to copy, which comes after what is placed in the copy
+    if (NSMaxRange(range) <= other->_pipelines.size() && index + range.length <= _pipelines.size()) {
         std::copy_n(other->_pipelines.begin() + range.location, range.length, _pipelines.begin() + index);
+        std::copy_n(other->_chosen.begin() + range.location, range.length, _chosen.begin() + index);
+    }
     _refused = _refused ?: other->_refused;
     if (other->_known) _known = true;
-    [other placePipelines:range];                      // for the GPU to copy, which comes after what is placed in the copy
 }
 
 - (void)refuse:(NSString *)what __attribute__((objc_direct)) {
@@ -104,10 +116,11 @@ adreno::CommandRangeInMemory rangeFromGPU(AdrenoIndirectCommands *commands, uint
 // Puts the pipelines that the CPU chose into the packets, where a shader has put none. They are not there before a shader may have put others
 // beside them, for the GPU to have less to read.
 - (void)placePipelines:(NSRange)range __attribute__((objc_direct)) {
-    for (NSUInteger i = range.location; i < std::min(NSMaxRange(range), _pipelines.size()); i++) {
+    for (NSUInteger i = range.location; i < std::min(NSMaxRange(range), _chosen.size()); i++) {
+        if (_chosen[i] != Chosen::Waits) continue;
         AdrenoRenderPipeline *__unsafe_unretained pipeline = _pipelines[i];
-        // Those of dispatches are there from the start.
-        if (pipeline && !adreno::hasPipeline(_layout, [self commandAtIndex:i]) && !pipeline.refusalForCommands)
+        _chosen[i] = pipeline.refusalForCommands ? Chosen::Refused : Chosen::Placed;
+        if (_chosen[i] == Chosen::Placed && !adreno::hasPipeline(_layout, [self commandAtIndex:i]))
             adreno::setPipeline(_layout, [self commandAtIndex:i], *pipeline->_forCommands);
     }
 }
@@ -122,8 +135,7 @@ adreno::CommandRangeInMemory rangeFromGPU(AdrenoIndirectCommands *commands, uint
     AdrenoRenderPipeline *__unsafe_unretained current = nil;
     NSUInteger start = range.location;
     for (NSUInteger i = range.location; i < NSMaxRange(range); i++) {
-        AdrenoRenderPipeline *__unsafe_unretained next = _pipelines[i];
-        if (any && (!next || !next.refusalForCommands)) next = any;
+        AdrenoRenderPipeline *__unsafe_unretained next = any && _chosen[i] != Chosen::Refused ? any : _pipelines[i];
         if (!next || next == current) continue;
         if (current) draw(current, NSMakeRange(start, i - start));
         current = next;
@@ -173,6 +185,7 @@ adreno::CommandRangeInMemory rangeFromGPU(AdrenoIndirectCommands *commands, uint
 - (void)setRenderPipelineState:(id<MTLRenderPipelineState>)pipeline {
     if (_index >= _commands->_pipelines.size()) return [self refuse:_cmd];
     _commands->_pipelines[_index] = pipeline;
+    _commands->_chosen[_index] = pipeline ? Chosen::Waits : Chosen::Nothing;
     adreno::offerPipeline(_commands->_layout, _packets, ((AdrenoRenderPipeline *)pipeline).addressForCommands);
 }
 - (void)setVertexBuffer:(id<MTLBuffer>)buffer offset:(NSUInteger)offset atIndex:(NSUInteger)index {

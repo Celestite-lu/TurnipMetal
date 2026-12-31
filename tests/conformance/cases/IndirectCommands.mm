@@ -36,6 +36,23 @@ id<MTLIndirectCommandBuffer> commandBuffer(MTLIndirectCommandType types, NSUInte
     return made;
 }
 
+// Of tiles whose colors they multiply.
+constexpr float scales[] = {1, 2, -1};
+std::vector<id<MTLRenderPipelineState>> scalingPipelines() {
+    id<MTLLibrary> functions = joined({tiles, @R"metal(
+fragment float4 doubles(Out in [[stage_in]]) { return in.color * 2; }
+fragment float4 negates(Out in [[stage_in]]) { return -in.color; }
+)metal"});
+    std::vector<id<MTLRenderPipelineState>> made;
+    for (NSString *name in @[@"f", @"doubles", @"negates"]) {
+        MTLRenderPipelineDescriptor *descriptor = renderDescriptor(functions);
+        descriptor.fragmentFunction = function(functions, name);
+        descriptor.supportIndirectCommandBuffers = YES;
+        made.push_back(pipeline(descriptor));
+    }
+    return made;
+}
+
 // Tile numbers and one value for each, as the commands' buffers.
 id<MTLBuffer> tileNumbers() {
     std::vector<uint32_t> numbers(64);
@@ -771,17 +788,7 @@ fragment float4 f(Out in [[stage_in]]) { return in.color; }
 
 CASE("indirect-commands.pipelines-in-a-range-from-the-gpu") {
     // The CPU says the pipelines, of which there are three in turn, and the GPU which commands to run.
-    id<MTLLibrary> functions = joined({tiles, @R"metal(
-fragment float4 doubles(Out in [[stage_in]]) { return in.color * 2; }
-fragment float4 negates(Out in [[stage_in]]) { return -in.color; }
-)metal"});
-    std::vector<id<MTLRenderPipelineState>> pipelines;
-    for (NSString *name in @[@"f", @"doubles", @"negates"]) {
-        MTLRenderPipelineDescriptor *descriptor = renderDescriptor(functions);
-        descriptor.fragmentFunction = function(functions, name);
-        descriptor.supportIndirectCommandBuffers = YES;
-        pipelines.push_back(pipeline(descriptor));
-    }
+    const std::vector<id<MTLRenderPipelineState>> pipelines = scalingPipelines();
     id<MTLIndirectCommandBuffer> commands = commandBuffer(MTLIndirectCommandTypeDraw, 64, false, MTLStorageModeShared);
     id<MTLBuffer> numbers = tileNumbers(), values = tileValues(), range = buffer(std::vector<uint32_t>{5, 50});
     for (NSUInteger i = 0; i < 64; i++) {
@@ -800,9 +807,46 @@ fragment float4 negates(Out in [[stage_in]]) { return -in.color; }
     expectPixels(image, @"tiles", ^Color(int x, int y) {
         const int tile = y / 8 * 8 + x / 8;
         if (tile < 5 || tile >= 55) return {7, 7, 7, 7};
-        const float scale = std::array{1.f, 2.f, -1.f}[size_t(tile % 3)];
+        const float scale = scales[tile % 3];
         return {scale * float(tile * 3), scale * float(tile), scale * float(tile), scale};
     });
+}
+
+CASE("indirect-commands.pipelines-chosen-again") {
+    // Commands that a shader may choose the pipelines of bring them themselves. Those that the CPU chooses, too, also when it chooses others
+    // after they ran.
+    const std::vector<id<MTLRenderPipelineState>> pipelines = scalingPipelines();
+    id<MTLIndirectCommandBuffer> commands = commandBuffer(MTLIndirectCommandTypeDraw, 64, false, MTLStorageModeShared);
+    require(commands.gpuResourceID._impl && pipelines[0].gpuResourceID._impl, @"a shader cannot choose the pipelines");
+    id<MTLBuffer> numbers = tileNumbers(), values = tileValues();
+    for (NSUInteger i = 0; i < 64; i++) {
+        id<MTLIndirectRenderCommand> command = [commands indirectRenderCommandAtIndex:i];
+        [command setRenderPipelineState:pipelines[i % 3]];
+        [command setVertexBuffer:numbers offset:i * 4 atIndex:0];
+        [command setVertexBuffer:values offset:i * 4 atIndex:1];
+        [command drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:1 baseInstance:i];
+    }
+    const auto look = [&](NSString *what, int (^chosen)(int)) {
+        id<MTLTexture> image = target(64, 64);
+        render(passTo(image, MTLClearColorMake(7, 7, 7, 7)), ^(id<MTLRenderCommandEncoder> encoder) {
+            id<MTLResource> used[] = {numbers, values};
+            [encoder useResources:used count:2 usage:MTLResourceUsageRead stages:MTLRenderStageVertex];
+            [encoder executeCommandsInBuffer:commands withRange:NSMakeRange(0, 40)];
+            [encoder executeCommandsInBuffer:commands withRange:NSMakeRange(40, 24)];
+        });
+        expectPixels(image, what, ^Color(int x, int y) {
+            const int tile = y / 8 * 8 + x / 8, which = chosen(tile);
+            if (which < 0) return {7, 7, 7, 7};
+            return {scales[which] * float(tile * 3), scales[which] * float(tile), scales[which] * float(tile), scales[which]};
+        });
+    };
+    look(@"the first", ^(int tile) { return tile % 3; });
+    for (NSUInteger i = 0; i < 64; i++) {
+        id<MTLIndirectRenderCommand> command = [commands indirectRenderCommandAtIndex:i];
+        if (i % 4 == 0) [command setRenderPipelineState:pipelines[(i + 1) % 3]];
+        if (i % 8 == 1) [command reset];
+    }
+    look(@"others for some", ^(int tile) { return tile % 8 == 1 ? -1 : (tile % 4 == 0 ? tile + 1 : tile) % 3; });
 }
 
 CASE("indirect-commands.no-more-than-the-family-has") {

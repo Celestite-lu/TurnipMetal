@@ -82,7 +82,7 @@ Apple 的 [Metal 功能表](https://developer.apple.com/metal/Metal-Feature-Set-
 | --- | :---: | --- | --- | --- |
 | Compressed volume texture formats | 🔵 | 没有用例创建压缩的三维贴图。 | | |
 | Extended range pixel formats | 🟡 | XR 贴图不能 gather、比较采样、由着色器写入、用作立方体贴图或在顶点函数里使用，也不能经参数编码器设置；BGR10_XR 有几种混合因子不支持。 | | `surface.extended-range`、`surface.drawing-an-extended-range`、`texture.cpu-extended-range`、`texture.formats-render`、`texture.formats-attachment` |
-| Indirect command buffers (rendering) | 🟡 | 着色器选定管线时，不能同时使用直接绑定的贴图、光栅顺序、顶点放大或曲面细分。 | | `indirect-commands.draws-from-the-cpu`、`indirect-commands.draws-from-the-gpu`、`indirect-commands.draws-from-the-pass`、`indirect-commands.pipelines-from-the-gpu`、`indirect-commands.copies-by-a-kernel`、`indirect-commands.pipelines-in-a-range-from-the-gpu` |
+| Indirect command buffers (rendering) | 🟡 | 着色器选定管线时，不能同时使用直接绑定的贴图、光栅顺序、顶点放大或曲面细分。 | | `indirect-commands.draws-from-the-cpu`、`indirect-commands.draws-from-the-gpu`、`indirect-commands.draws-from-the-pass`、`indirect-commands.pipelines-from-the-gpu`、`indirect-commands.copies-by-a-kernel`、`indirect-commands.pipelines-in-a-range-from-the-gpu`、`indirect-commands.pipelines-chosen-again` |
 | Indirect command buffers (compute) | 🟡 | 命令里的计算函数不能用显式布局的 imageblock，也不能用直接绑定的缓冲数组。 | | `indirect-commands.dispatches`、`indirect-commands.dispatches-from-the-gpu`、`indirect-commands.dispatch-copies-by-a-kernel`、`indirect-commands.dispatches-over-regions` |
 | 64-bit integer math | 🟡 | 64 位的 mad_sat 不支持。核对过加、乘和移位，没有核对除法。 | | `arithmetic.integers` |
 | MSAA depth resolve | ✅ | | | `msaa.depth-and-stencil-resolve`、`depth-stencil.resolves-apart` |

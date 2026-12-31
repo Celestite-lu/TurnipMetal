@@ -62,6 +62,7 @@ enum class Purgeable : uint8_t { Keep, Volatile, Empty };
 // Not for imports.
 Purgeable setPurgeable(Device *, const Allocation &, Purgeable);
 bool givePages(Device *, const Allocation &);          // to Memoryless, for what is no attachment; false without memory for them
+bool wasRefusedPages(const Allocation &);              // a Memoryless one, which does not get any later either
 
 // ---- the heap of shader_abi.h
 

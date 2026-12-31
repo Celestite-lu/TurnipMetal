@@ -173,6 +173,7 @@ void startThread(const char *name, std::function<void()> run) {
 }
 
 - (void)giveMemoryless:(AdrenoMemory *)memory {
+    if (adreno::wasRefusedPages(memory->_allocation)) return;
     std::vector<Idle> old;                             // freed without the lock
     {
         std::lock_guard lock(_memorylessLock);

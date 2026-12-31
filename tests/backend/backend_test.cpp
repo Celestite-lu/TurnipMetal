@@ -1531,8 +1531,9 @@ static void memorylessMemoryStaysEmptyWhenItIsRefused() {
     CHECK(!givePages(device, first) && fake::find(first.address)->state == GpuBoEmpty);
     host.pfnAllocation = allocates;
     fake::budget = fake::liveBytes();
-    CHECK(!givePages(device, second) && fake::find(second.address)->state == GpuBoEmpty);
+    CHECK(!wasRefusedPages(second) && !givePages(device, second) && fake::find(second.address)->state == GpuBoEmpty);
     fake::budget = UINT64_MAX;
+    CHECK(wasRefusedPages(second) && !givePages(device, second));
     free(device, first);
     free(device, second);
 }

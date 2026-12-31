@@ -58,6 +58,7 @@ public:
     }
     double median() { return at(0.5); }
     void print(const std::string &name, double unit, const char *symbol) {
+        if (values.empty()) return;
         if (plain) printf("%s\t%.9g\t%s\n", name.c_str(), median() * unit, symbol);
         else printf("%-58s %10.2f %s   %10.2f %10.2f   n %zu\n", name.c_str(), median() * unit, symbol, at(0.05) * unit, at(0.95) * unit, values.size());
         fflush(stdout);
@@ -292,28 +293,41 @@ void submits() {
     }
 }
 
+// Cycles of this core in a second of the thread's time: a chain of multiplications, three cycles each. The core's clock changes by a
+// factor of three with its load, so that times of the CPU alone do not compare.
+double coreClock() {
+    const int count = 40000;
+    uint64_t product = 3;
+    const double before = threadTime();
+    for (int i = 0; i < count; i++) asm volatile("mul %0, %0, %0" : "+r"(product));
+    return count * 3 / (threadTime() - before);
+}
+
 // ---- encoding: what one more draw or dispatch costs, and a draw that is a command in memory: with the pipeline of the pass, or with one of
 // its own where shaders may have chosen it, which the GPU then has to read from the command
 
 void perCommand(const std::string &name, int count, void (^record)(id<MTLCommandBuffer>, int count)) {
     Samples recording, process, gpu;
-    for (int i = 0; i < 25; i++) {
+    for (int i = 0; i < 45; i++) {
         @autoreleasepool {
+            const double clock = coreClock();
             double cpuBefore = processTime(), before = threadTime();
             id<MTLCommandBuffer> commands = [queue commandBuffer];
             record(commands, count);
             [commands commit];
-            double recorded = threadTime() - before;
+            const double recorded = threadTime() - before, clockAfter = coreClock(), clockTook = threadTime() - before - recorded;
             [commands waitUntilCompleted];
+            const double spent = processTime() - cpuBefore - clockTook;
             if (commands.status != MTLCommandBufferStatusCompleted) quit(@(name.c_str()), commands.error);
             if (i < 5) continue;
-            recording.add(recorded / count);
-            process.add((processTime() - cpuBefore) / count);
             gpu.add(gpuTime(commands) / count);
+            if (std::abs(clockAfter / clock - 1) > 0.05) continue;
+            recording.add(recorded / count * (clock + clockAfter) / 2);
+            process.add(spent / count * (clock + clockAfter) / 2);
         }
     }
-    recording.print(name + ", this thread", 1e6, "us");
-    process.print(name + ", the process", 1e6, "us");
+    recording.print(name + ", this thread", 1, "cycles");
+    process.print(name + ", the process", 1, "cycles");
     gpu.print(name + ", GPU", 1e6, "us");
 }
 
@@ -796,7 +810,7 @@ void memory() {
 
 // ---- pipelines: compiled for the first time, again in this process, and again in another one; and many at once
 
-void onePipeline(bool render, uint32_t seed, Samples &specializing, Samples &building) {
+void onePipeline(bool render, uint32_t seed, Samples &specializing, Samples &building, double clock = 1) {
     @autoreleasepool {
         double began = now();
         id<MTLFunction> made = function(render ? @"seeded" : @"seededKernel", seed);
@@ -805,8 +819,8 @@ void onePipeline(bool render, uint32_t seed, Samples &specializing, Samples &bui
         double ready = now();
         if (render) renderPipeline(sheet, made);
         else computePipeline(made);
-        building.add(now() - ready);
-        specializing.add(specialized - began);
+        building.add((now() - ready) * clock);
+        specializing.add((specialized - began) * clock);
     }
 }
 
@@ -814,9 +828,14 @@ void pipelines(uint32_t seed, const std::string &when) {
     for (bool render : {false, true}) {
         std::string name = render ? "render pipeline, " : "compute pipeline, ";
         Samples specializing, building;
-        for (uint32_t i = 0; i < 20; i++) onePipeline(render, seed + i, specializing, building);
-        specializing.print(name + when + ", constants", 1e3, "ms");
-        building.print(name + when + ", state", 1e3, "ms");
+        // Nothing waits for the disk or for a compiler when they are made again, so that these are cycles of this core.
+        const bool again = when == "again";
+        for (uint32_t i = 0; i < (again ? 200u : 20u); i++) {
+            const double clock = again ? coreClock() : 1;
+            onePipeline(render, seed + i % 20, specializing, building, clock);
+        }
+        specializing.print(name + when + ", constants", again ? 1 : 1e3, again ? "cycles" : "ms");
+        building.print(name + when + ", state", again ? 1 : 1e3, again ? "cycles" : "ms");
     }
 }
 

@@ -270,12 +270,12 @@ Each route has its strengths. An own command stream uses less CPU when recording
 
 ## Not supported
 
-Whether something is supported can be asked of the device. What it lacks fails with an error when an object is made, or fails the command buffer; it is never ignored.
+Whether something is supported can be asked of the device. What it lacks fails with an error when an object is made, or fails the command buffer; what is ignored is marked below. [Feature coverage](COVERAGE.en.md) has the state of every feature.
 
 - Ray tracing: motion, curves, and writing structures to files;
-- indirect command buffers: mesh draws, barriers between render commands, and raster, depth or stencil state of their own;
+- indirect command buffers: mesh draws, barriers between render commands (the call has no effect and reports no error), and raster, depth or stencil state of their own;
 - vertex amplification above two views, or together with tessellation or mesh functions;
-- tile shaders: imageblocks with an explicit layout that share the memory of the attachments (`alias_implicit_imageblock`), or that a fragment function returns together with its depth or stencil. In indirect command buffers, a render pipeline that a shader chooses cannot use imageblocks or the threadgroup memory of a pass, and a dispatch cannot use an imageblock with an explicit layout;
+- tile shaders: a fragment function as the tile function, and imageblocks with an explicit layout that share the memory of the attachments (`alias_implicit_imageblock`), or that a fragment function returns together with its depth or stencil. In indirect command buffers, a render pipeline that a shader chooses cannot use imageblocks or the threadgroup memory of a pass, and a dispatch cannot use an imageblock with an explicit layout;
 - rasterization rate maps save shading, not memory: the picture keeps its size. A map has one layer;
 - GPU counters other than timestamps where a pass begins and ends, and the counters of accesses to sparse textures;
 - an `fma()` that rounds once: this GPU rounds a multiplication and its addition separately, also in `a * b + c` of halves, so the last place may differ from an Apple GPU's.

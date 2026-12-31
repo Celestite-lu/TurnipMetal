@@ -46,6 +46,11 @@ fi
 '''
 
 [[test]]
+name = "coverage"
+paths = ["coverage/", "docs/COVERAGE", "tools/coverage", "tests/conformance/cases/"]
+run = "tools/coverage --check"
+
+[[test]]
 name = "compare"
 paths = ["bench/Compare.h", "tests/compare.cpp"]
 run = '''

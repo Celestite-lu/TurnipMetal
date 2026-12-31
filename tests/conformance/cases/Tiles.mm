@@ -352,7 +352,7 @@ struct Pixel {
 };
 fragment float4 place(float4 position [[position]]) {
     const uint2 at = uint2(position.xy) % 16;
-    return float4(float2(at) / 15, float(at.x ^ at.y) / 15, at.x & 1);
+    return float4(at.x / 15., at.y / 4 / 3., (at.x ^ at.y) / 15., at.x & 1);
 }
 kernel void turn(imageblock<Pixel, imageblock_layout_implicit> block, ushort2 at [[thread_position_in_threadgroup]]) {
     if (at.y & 1) return;
@@ -396,7 +396,7 @@ kernel void turn(imageblock<Pixel, imageblock_layout_implicit> block, ushort2 at
             };
             auto left = [=](int x, int y) {
                 x %= 16, y %= 16;
-                const Color was = held({x / 15., y / 15., (x ^ y) / 15., double(x & 1)});
+                const Color was = held({x / 15., y / 4 / 3., (x ^ y) / 15., double(x & 1)});
                 return y & 1 ? was : held({was[1] * 2 - 0.25, was[2] * 2 - 0.25, was[0] * 2 - 0.25, was[3] * 2 - 0.25});
             };
             NSString *what = [NSString stringWithFormat:@"%s, %lu samples", formatOf(format).name, samples];

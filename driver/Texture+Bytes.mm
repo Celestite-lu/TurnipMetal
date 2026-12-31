@@ -143,15 +143,15 @@ uint32_t tenBit(uint32_t texel) {
     }
     // The GPU's own layout: it moves the texels.
     const NSUInteger rowBytes = (region.size.width + info.blockWidth - 1) / info.blockWidth * info.blockBytes;
-    const NSUInteger rows = (region.size.height + info.blockHeight - 1) / info.blockHeight, imageBytes = rowBytes * rows;
+    const NSUInteger rows = (region.size.height + info.blockHeight - 1) / info.blockHeight, planeBytes = rowBytes * rows;
     AdrenoBuffer *staging = [[AdrenoBuffer alloc] initWithDevice:_device
-                                                          length:imageBytes * region.size.depth
+                                                          length:planeBytes * region.size.depth
                                                          options:MTLResourceStorageModeShared];
     if (!staging) return;
     auto forEachRow = [&](auto &&move) {
         for (NSUInteger z = 0; z < region.size.depth; z++)
             for (NSUInteger y = 0; y < rows; y++)
-                move(static_cast<char *>(staging.contents) + z * imageBytes + y * rowBytes, bytes + z * bytesPerImage + y * bytesPerRow);
+                move(static_cast<char *>(staging.contents) + z * planeBytes + y * rowBytes, bytes + z * bytesPerImage + y * bytesPerRow);
     };
     if (toTexture) forEachRow([&](char *texel, const char *line) { memcpy(texel, line, rowBytes); });
     const VkBufferImageCopy part = {.imageSubresource = layers, .imageOffset = offset, .imageExtent = extent};

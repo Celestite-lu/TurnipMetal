@@ -1522,6 +1522,21 @@ static void memorylessStencilTakesNoMemory(Queue *queue) {
     vkDestroyPipeline(device->handle, draws, nullptr);
 }
 
+// The pages come last: Turnip does not ask a second time, and would never know of them.
+static void memorylessMemoryStaysEmptyWhenItIsRefused() {
+    const Allocation first = allocation(1 << 20, Storage::Memoryless), second = allocation(1 << 20, Storage::Memoryless);
+    VkAllocationCallbacks &host = state(device).tu->vk.alloc;
+    const PFN_vkAllocationFunction allocates = host.pfnAllocation;
+    host.pfnAllocation = [](void *, size_t, size_t, VkSystemAllocationScope) -> void * { return nullptr; };
+    CHECK(!givePages(device, first) && fake::find(first.address)->state == GpuBoEmpty);
+    host.pfnAllocation = allocates;
+    fake::budget = fake::liveBytes();
+    CHECK(!givePages(device, second) && fake::find(second.address)->state == GpuBoEmpty);
+    fake::budget = UINT64_MAX;
+    free(device, first);
+    free(device, second);
+}
+
 // ---- memory by page
 
 static const fake::Bo *kernels(const Allocation &a) { return fake::byHandle(tu_darwin_handle(tu_device_memory_from_handle(a.memory)->bo)); }
@@ -2386,6 +2401,7 @@ int main(int, char **arguments) {
     depthAndStencilMayBeTwoPictures(queue);
     aLargerStencilKeepsItsEdges(queue);
     memorylessStencilTakesNoMemory(queue);
+    memorylessMemoryStaysEmptyWhenItIsRefused();
     aCompressedSurfaceIsDrawnAsTheDisplayReadsIt(queue);
     aTileFunctionRunsForEveryTile(queue);
     theDispatchSetsTheThreadgroup(queue);

@@ -37,11 +37,15 @@ const nir_shader_compiler_options *CodeGenerator::options() const { return ir3_g
 
 namespace {
 
-// Slots of the argument record lead to descriptors that exist whether or not the code that uses them runs.
+// Slots of the argument record lead to descriptors that exist whether or not the code that uses them runs. A level that is only known as it runs may be none,
+// which is what the code asks before it writes there.
 bool fromRecord(nir_def *slot) {
     auto scalar = nir_scalar_resolved(slot, 0);
-    while (nir_scalar_is_alu(scalar) && (nir_scalar_alu_op(scalar) == nir_op_u2u32 || nir_scalar_alu_op(scalar) == nir_op_u2u64 || nir_scalar_alu_op(scalar) == nir_op_iadd))
+    while (nir_scalar_is_alu(scalar)) {
+        const auto op = nir_scalar_alu_op(scalar);
+        if (op != nir_op_u2u32 && op != nir_op_u2u64 && !(op == nir_op_iadd && nir_scalar_is_const(nir_scalar_chase_alu_src(scalar, 1)))) return false;
         scalar = nir_scalar_chase_alu_src(scalar, 0);
+    }
     return nir_scalar_is_intrinsic(scalar) && nir_scalar_intrinsic_op(scalar) == nir_intrinsic_load_deref &&
            (nir_intrinsic_access(nir_instr_as_intrinsic(nir_def_instr(scalar.def))) & ACCESS_CAN_SPECULATE);
 }

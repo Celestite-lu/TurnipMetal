@@ -575,6 +575,23 @@ declare void @air.write_texture_2d.u.v4i64(ptr addrspace(1), <2 x i32>, <4 x i64
         self.assertIn('@load_global_offset', preamble)
         self.assertNotIn('@load_global_offset', body)
 
+    def test_a_level_that_may_be_none_is_not_fetched_ahead(self):
+        """QuartzCore writes a level one above the one that it is told, unless that is the first. The descriptor of level -1 is outside of the heap."""
+        declarations = 'declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float>, i16, i32)'
+        for level, ahead in {'0': True, '%above': False}.items():
+            source = air.kernel(f"""%told = load i16, ptr addrspace(2) %b2
+%above = add i16 %told, -1
+%first = icmp eq i16 %told, 0
+br i1 %first, label %done, label %write
+write:
+call void @air.write_texture_2d.v4f32(ptr addrspace(1) %t, <2 x i32> zeroinitializer, <4 x float> zeroinitializer, i16 {level}, i32 2)
+br label %done
+done:
+%r0 = add i32 0, 0""", [], ['i32'], declarations, extra=[('ptr addrspace(1) %t', '!"air.texture", !"air.location_index", i32 0, i32 1, !"air.write"'),
+                                                         ('ptr addrspace(2) %b2', '!"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read"')])
+            with self.subTest(level):
+                self.assertEqual(ahead, '@prefetch_' in machine_code(source).split('Native code')[0].split('@preamble_end_ir3')[0])
+
     def test_only_who_asks_whether_memory_is_there_pays_for_it(self):
         """The software driver cannot say it of its textures, so nothing runs here."""
         for (access, number), asks in itertools.product({'read': 1, 'read_write': 3}.items(), (False, True)):

@@ -234,6 +234,20 @@ fragment float4 f(float4 position [[position]], constant float2 &step [[buffer(0
     }
 }
 
+CASE("sampler.least-level-in-a-kernel") {
+    // Without derivatives a function samples the first level, moved by the bias; the least level holds for the sum.
+    id<MTLTexture> image = levelImage();
+    id<MTLSamplerState> how = sampler(^(MTLSamplerDescriptor *descriptor) { descriptor.mipFilter = MTLSamplerMipFilterLinear; });
+    std::vector<Color> points, wanted;
+    for (float bias : {0.f, 1.25f, 3.5f})
+        for (float least : {0.f, 0.75f, 2.5f, 4.f}) {
+            points.push_back({bias, least, 0, 0});
+            wanted.push_back({std::max(bias, least), 0, 0, 1});
+        }
+    compare(@"bias and least level", points,
+            look(@"texture2d<float>", @"image.sample(how, float2(0.5), bias(point.x), min_lod_clamp(point.y))", image, how, points), wanted, 0.05f);
+}
+
 CASE("sampler.compare") {
     // depth2d with each comparison: what one texel gives, and what a linear filter mixes of four results.
     const float stored[] = {0.2f, 0.4f, 0.6f, 0.8f};

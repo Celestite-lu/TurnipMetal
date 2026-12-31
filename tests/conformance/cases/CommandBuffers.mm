@@ -277,3 +277,25 @@ kernel void run(device uint *out [[buffer(0)]], constant uint &round [[buffer(1)
         });
     dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
 }
+
+CASE("commands.queues-come-back") {
+    // More queues than there can be at once, in two rounds. Those of the first have done all their work when they go.
+    constexpr uint32_t count = 600;
+    id<MTLBuffer> word = buffer(4);
+    for (uint32_t round = 1; round <= 2; round++) {
+        @autoreleasepool {
+            NSMutableArray<id<MTLCommandQueue>> *queues = [NSMutableArray array];
+            for (uint32_t i = 0; i < count; i++) {
+                id<MTLCommandQueue> own = [device newCommandQueue];
+                require(own, @"round %u: no queue after %u", round, i);
+                [queues addObject:own];
+            }
+            for (id<MTLCommandQueue> own in queues) {
+                id<MTLCommandBuffer> commands = [own commandBuffer];
+                multiplyAdd(commands, word, 1, 1);
+                finish(commands);
+            }
+        }
+        expect(contents<uint32_t>(word)[0] == round * count, @"round %u: %u took effect", round, contents<uint32_t>(word)[0]);
+    }
+}

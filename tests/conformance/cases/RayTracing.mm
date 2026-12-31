@@ -638,6 +638,45 @@ kernel void run(instance_acceleration_structure scene [[buffer(0)]], const devic
 )metal"})), aim(rng, 2048), [&](const Candidate &c) { return nested.takes(c) ? c.distance : -1; });
 }
 
+CASE("ray-tracing.a-query-of-two-levels") {
+    // What leads to a hit is read of rays that meet nothing, too, for a program may look before it asks.
+    needsRayTracing();
+    std::mt19937 rng(18);
+    const std::vector<Model> models = {modelOf({cloud(rng, 40, 4)})};
+    Scene scene;
+    for (uint32_t i = 0; i < 8; i++) scene.push_back({.model = &models[0], .matrix = placed(rng, 0.2, 0.5), .user = 100 + i});
+    id<MTLAccelerationStructure> structure = built(of(scene));
+    id<MTLComputePipelineState> state = kernel(joined({tracing, @R"metal(
+struct Found { uint hit, count, instance, user; };
+kernel void run(instance_acceleration_structure scene [[buffer(0)]], const device Ray *rays [[buffer(1)]], device Found *found [[buffer(2)]],
+                uint at [[thread_position_in_grid]]) {
+    intersection_params params;
+    intersection_query<triangle_data, instancing, max_levels<2>> q;
+    q.reset(made(rays[at]), scene, ~0u, params);
+    while (q.next()) {}
+    found[at] = {q.get_committed_intersection_type() != intersection_type::none, q.get_committed_instance_count(), q.get_committed_instance_id(0),
+                 q.get_committed_user_instance_id(0)};
+}
+)metal"}));
+    struct Found { uint32_t hit, count, instance, user; };
+    const std::vector<Ray> rays = aim(rng, 1024, 5.0);
+    id<MTLBuffer> all = buffer(rays.size() * sizeof(Found)), from = buffer(rays);
+    dispatch(state, MTLSizeMake(rays.size(), 1, 1), ^(id<MTLComputeCommandEncoder> encoder) {
+        [encoder setAccelerationStructure:structure atBufferIndex:0];
+        [encoder setBuffer:from offset:0 atIndex:1];
+        [encoder setBuffer:all offset:0 atIndex:2];
+        useAll(encoder, models);
+    });
+    size_t hits = 0;
+    for (size_t i = 0; i < rays.size(); i++) {
+        const Found &one = contents<Found>(all)[i];
+        hits += one.hit;
+        expect(one.count == one.hit, @"ray %zu: %u instances lead to %s", i, one.count, one.hit ? "a hit" : "nothing");
+        expect(!one.hit || (one.instance < scene.size() && one.user == 100 + one.instance), @"ray %zu: instance %u, the user's %u", i, one.instance, one.user);
+    }
+    expect(hits > 50 && rays.size() - hits > 50, @"%zu of %zu rays hit, which shows little", hits, rays.size());
+}
+
 // The same triangles by indices, with room between the vertices, in every format that keeps them as they are, and moved by a matrix.
 CASE("ray-tracing.vertices", 60) {
     needsRayTracing();

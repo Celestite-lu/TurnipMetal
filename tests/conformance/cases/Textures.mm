@@ -129,6 +129,35 @@ kernel void run(IMAGE image [[texture(0)]], constant uint2 &which [[buffer(0)]],
     }
 }
 
+CASE("texture.cubes-read-past-the-last") {
+    MTLTextureDescriptor *descriptor = textureDescriptor(MTLPixelFormatR32Float, 4, 4);
+    descriptor.textureType = MTLTextureTypeCubeArray;
+    descriptor.arrayLength = 2;
+    descriptor.mipmapLevelCount = 2;
+    id<MTLTexture> cubes = texture(descriptor);
+    for (NSUInteger slice = 0; slice < 12; slice++)
+        for (NSUInteger level = 0; level < 2; level++)
+            fill(cubes, std::vector<float>(16, float(1 + slice * 10 + level)).data(), 4, level, slice);
+    struct Place { uint32_t face, cube, level; float want; } const places[] = {{3, 0, 0, 31}, {5, 1, 1, 112}, {0, 2, 0, 0}, {4, 1, 2, 0}, {2, 7, 9, 0}};
+    std::vector<simd_uint3> at;
+    for (const Place &one : places) at.push_back(simd_make_uint3(one.face, one.cube, one.level));
+    id<MTLBuffer> from = buffer(at), out = buffer(sizeof places);
+    dispatch(kernel(@R"metal(
+kernel void run(texturecube_array<float> cubes [[texture(0)]], constant uint3 *places [[buffer(0)]], device float *out [[buffer(1)]],
+                uint index [[thread_position_in_grid]]) {
+    uint3 at = places[index];
+    out[index] = cubes.read(uint2(1), at.x, at.y, at.z).x;
+}
+)metal"), MTLSizeMake(std::size(places), 1, 1), ^(id<MTLComputeCommandEncoder> encoder) {
+        [encoder setTexture:cubes atIndex:0];
+        [encoder setBuffer:from offset:0 atIndex:0];
+        [encoder setBuffer:out offset:0 atIndex:1];
+    });
+    for (size_t i = 0; i < std::size(places); i++)
+        expect(contents<float>(out)[i] == places[i].want, @"face %u of cube %u, level %u: %g, not %g", places[i].face, places[i].cube, places[i].level,
+               contents<float>(out)[i], places[i].want);
+}
+
 CASE("texture.dimensions-write") {
     // Every texel of every level and layer, written by a shader and copied out.
     for (const Shape &shape : shapes) {

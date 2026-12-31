@@ -194,7 +194,7 @@ static void aWaitingQueueHoldsNothingYounger(Queue *queue) {
     };
     trim(device, {});
     const Allocation olderSmall = allocation(1000), olderLarge = allocation(piece);
-    const uint32_t olderSlot = reserveTexture(device, 0), olderPool = reservePool(device, 3);
+    const uint32_t olderSlot = reserveTexture(device, 1), olderPool = reservePool(device, 3);
     Queue *waiting = makeQueue(device);
     Event *event = makeEvent(device, 0);
     const EventPoint waits[] = {{event, 1}};
@@ -204,7 +204,7 @@ static void aWaitingQueueHoldsNothingYounger(Queue *queue) {
     std::set<uint32_t> slots, pools;
     for (int i = 0; i < 100; i++) {
         const Allocation small = allocation(1000), large = allocation(piece);
-        const uint32_t slot = reserveTexture(device, 0), pool = reservePool(device, 3);
+        const uint32_t slot = reserveTexture(device, 1), pool = reservePool(device, 3);
         smalls.insert(small.address), larges.insert(large.address), slots.insert(slot), pools.insert(pool);
         if (i) {                                       // the first ones no job uses
             VkCommandBuffer buffer = commands();
@@ -220,7 +220,7 @@ static void aWaitingQueueHoldsNothingYounger(Queue *queue) {
 
     signal(device, event, 1);
     const Allocation small[] = {allocation(1000), allocation(1000)}, large[] = {allocation(piece), allocation(piece)};
-    const uint32_t slot[] = {reserveTexture(device, 0), reserveTexture(device, 0)}, pool[] = {reservePool(device, 3), reservePool(device, 3)};
+    const uint32_t slot[] = {reserveTexture(device, 1), reserveTexture(device, 1)}, pool[] = {reservePool(device, 3), reservePool(device, 3)};
     CHECK(small[0].address == olderSmall.address || small[1].address == olderSmall.address);
     CHECK(large[0].address == olderLarge.address || large[1].address == olderLarge.address);
     CHECK((slot[0] == olderSlot || slot[1] == olderSlot) && (pool[0] == olderPool || pool[1] == olderPool));
@@ -491,14 +491,15 @@ static void draw(VkCommandBuffer buffer, VkPipeline pipeline, VkExtent2D size, u
 
 constexpr uint32_t graphicsHeap = REG_A7XX_SP_GFX_BINDLESS_BASE(0), computeHeap = REG_A7XX_SP_CS_BINDLESS_BASE(0);
 
-// A shader that writes a texture not made for that writes through the slot behind the texture's own.
+// A shader that writes a level of a texture not made for that writes through a slot behind the texture's own.
 static void writesToATextureNotMadeForThemAreLost(Queue *queue) {
     const Picture target = picture(64, 64);
-    const VkImageView view[] = {target.view};
-    const uint32_t before = reserveTexture(device, 1);
-    writeTexture(device, before, target.view, view);
-    releaseSlot(device, before);                       // so that the next one finds a used slot
-    const uint32_t readOnly = reserveTexture(device, 0), next = reserveTexture(device, 0);
+    const VkImageView views[] = {target.view, target.view, target.view};
+    const uint32_t before = reserveTexture(device, 3);
+    writeTexture(device, before, target.view, views);
+    releaseSlot(device, before);                       // so that the next one finds used slots
+    const uint32_t readOnly = reserveTexture(device, 3), next = reserveTexture(device, 1);
+    CHECK(readOnly == before);
     writeTexture(device, readOnly, target.view, {});
     writeTexture(device, next, target.view, {});
     VkPipeline kernel = compute("kernel");
@@ -508,7 +509,10 @@ static void writesToATextureNotMadeForThemAreLost(Queue *queue) {
     CHECK(run(queue, buffer));
     const uint64_t base = heapBase(fake::jobs.back(), computeHeap);
     CHECK(*descriptor(base, readOnly) && *descriptor(base, next));
-    CHECK(shader::writableSlot(readOnly) != next && !*descriptor(base, shader::writableSlot(readOnly)));
+    for (uint32_t level = 0; level < 3; level++) {
+        const uint32_t slot = shader::writableSlot(readOnly, level);
+        CHECK(slot != next && !*descriptor(base, slot));
+    }
     recycle(device, buffer);
     releaseSlot(device, readOnly);
     releaseSlot(device, next);
@@ -606,7 +610,7 @@ static void theHeapMovesUnderCommandsBeingRecorded(Queue *queue) {
     releaseSlot(device, before);
     CHECK(reserveTexture(device, 2) != before);        // the job may still read it
     fake::finish(1);
-    CHECK(reserveTexture(device, 1) != before && reserveTexture(device, 0) != before);     // of another size
+    CHECK(reserveTexture(device, 1) != before && reserveTexture(device, 1) != before);     // of another size
     CHECK(reserveTexture(device, 2) == before);
     recycle(device, buffer);
     recycle(device, child);

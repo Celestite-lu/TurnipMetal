@@ -82,9 +82,9 @@ static uint32_t reserve(Device *d, uint32_t count) {
     return slot;
 }
 
-uint32_t reserveTexture(Device *d, uint32_t writableLevels) {
+uint32_t reserveTexture(Device *d, uint32_t levels) {
     std::lock_guard lock(state(d).heap.mutex);
-    return reserve(d, 1 + std::max(writableLevels, 1u));
+    return reserve(d, 1 + levels);
 }
 
 uint32_t reservePool(Device *d, uint32_t count) {
@@ -179,14 +179,16 @@ static void write(Device *d, uint32_t slot, VkDescriptorType type, const VkDescr
 }
 
 void writeTexture(Device *d, uint32_t slot, VkImageView sampled, std::span<const VkImageView> writable) {
+    Heap &heap = state(d).heap;
     const VkDescriptorImageInfo read = {.imageView = sampled};
-    std::lock_guard lock(state(d).heap.mutex);
+    std::lock_guard lock(heap.mutex);
     write(d, slot, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, {.pSampledImage = &read});
-    if (writable.empty()) memset(descriptor(state(d).heap, shader::writableSlot(slot)), 0, shader::heapSlotBytes);
     for (uint32_t level = 0; level < writable.size(); level++) {
         const VkDescriptorImageInfo written = {.imageView = writable[level]};
         write(d, shader::writableSlot(slot, level), VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, {.pStorageImage = &written});
     }
+    const uint32_t first = shader::writableSlot(slot, uint32_t(writable.size())), end = slot + heap.counts[slot];
+    memset(descriptor(heap, first), 0, size_t(end - first) * shader::heapSlotBytes);
 }
 
 void copyTexture(Device *d, TextureSlots from, TextureSlots to, uint32_t writableLevels) {

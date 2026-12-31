@@ -104,7 +104,7 @@ The family is the first Apple GPU that has the feature. These are the features o
 
 | Feature | State | What is missing | Open | Cases |
 | --- | :---: | --- | --- | --- |
-| Imageblocks | 🟡 | alias_implicit_imageblock, and an explicit imageblock returned together with depth or stencil. | [#67](https://github.com/yzddmr6/TurnipMetal/issues/67) | `tile.imageblock`, `tile.explicit-imageblock`, `tile.samples-and-layers`, `compute.imageblocks` |
+| Imageblocks | 🟡 | An explicit imageblock returned together with depth or stencil, and a tile function that uses a color attachment which its explicit imageblock aliases. | [#67](https://github.com/yzddmr6/TurnipMetal/issues/67) | `tile.imageblock`, `tile.explicit-imageblock`, `tile.samples-and-layers`, `compute.imageblocks`, `tile.aliased-imageblock` |
 | Quad-scoped permute operations | 🔵 | quad_broadcast and quad_shuffle are not all checked. | | |
 | Read/write cube map textures in functions | 🔵 | Reading and writing cubes are checked apart, access::read_write is not. | | |
 | Relaxed math | 🔵 | No case sets MTLMathModeRelaxed. | | |

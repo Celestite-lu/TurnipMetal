@@ -350,6 +350,7 @@ Pipeline *_Nullable findVariant(PipelineVariants<Pipeline *> &variants, uint64_t
     _scalesFactors = descriptor.tessellationFactorScaleEnabled;
     _mostFactor = float(descriptor.maxTessellationFactor);
     _imageblockBytes = fragment ? fragment->_compiled.imageblockBytes : 0;
+    _imageblockAlias = fragment ? fragment->_compiled.imageblockAlias : 0;
     if (!self.refusalForCommands && ![self makeForCommands]) {
         if (error) *error = noMemory;
         return nil;
@@ -373,6 +374,7 @@ Pipeline *_Nullable findVariant(PipelineVariants<Pipeline *> &variants, uint64_t
     _usedColors = compiled.readsAttachments | compiled.writesAttachments;
     _writtenColors = compiled.writesAttachments;
     _imageblockBytes = compiled.imageblockBytes;
+    _imageblockAlias = compiled.imageblockAlias;
     _colorBytes = compiled.colorBytes;
     if (fragment) {
         const NSUInteger samples = std::max<NSUInteger>(descriptor.rasterSampleCount, 1);
@@ -719,10 +721,14 @@ uint32_t disputedStrides(AdrenoDevice *device) {
 }
 - (MTLSize)requiredThreadsPerTileThreadgroup { return _tile.pipeline ? _tile.requiredThreads : _tileDescriptor.requiredThreadsPerThreadgroup; }
 - (NSUInteger)imageblockSampleLength {
-    NSUInteger bytes = _imageblockBytes;
-    for (unsigned i = 0; i < 8; i++)
-        bytes += format::info(_tileDescriptor ? _tileDescriptor.colorAttachments[i].pixelFormat : _descriptor.colorAttachments[i].pixelFormat).blockBytes;
-    return bytes;
+    NSUInteger before = 0, aliased = 0;
+    const unsigned first = _imageblockAlias ? _imageblockAlias - 1 : 8;
+    for (unsigned i = 0; i < 8; i++) {
+        const NSUInteger bytes = format::info(_tileDescriptor ? _tileDescriptor.colorAttachments[i].pixelFormat
+                                                              : _descriptor.colorAttachments[i].pixelFormat).blockBytes;
+        (i < first ? before : aliased) += bytes;
+    }
+    return before + std::max<NSUInteger>(aliased, _imageblockBytes);
 }
 - (NSUInteger)imageblockMemoryLengthForDimensions:(MTLSize)size {
     const NSUInteger samples = _tileDescriptor ? _tileDescriptor.rasterSampleCount : _descriptor.rasterSampleCount;

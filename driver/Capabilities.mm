@@ -9,15 +9,18 @@
 
 namespace {
 
-// Core Image needs Apple2, QuartzCore batches draws with Apple3 and gives a layer its residency set with Apple6, and ANGLE and WebGPU need
-// Mac2, which contains Mac1 and the common ones.
+// Core Image needs Apple2, QuartzCore batches draws with Apple3 and gives a layer its residency set with Apple6, MetalFX scales over time and
+// makes frames in between with Apple7, and ANGLE and WebGPU need Mac2, which contains Mac1 and the common ones. MoltenVK in a Mac Catalyst
+// program specializes shaders only with MacCatalyst1. By Metal3, which every GPU of Metal4 is of, llama.cpp multiplies matrices on the GPU.
 constexpr MTLGPUFamily families[] = {
-    MTLGPUFamilyApple1, MTLGPUFamilyApple2, MTLGPUFamilyApple3, MTLGPUFamilyApple4, MTLGPUFamilyApple5, MTLGPUFamilyApple6,
-    MTLGPUFamily(2001) /* Mac1 */, MTLGPUFamilyMac2, MTLGPUFamilyCommon1, MTLGPUFamilyCommon2, MTLGPUFamilyCommon3, MTLGPUFamilyMetal4,
+    MTLGPUFamilyApple1, MTLGPUFamilyApple2, MTLGPUFamilyApple3, MTLGPUFamilyApple4, MTLGPUFamilyApple5, MTLGPUFamilyApple6, MTLGPUFamilyApple7,
+    MTLGPUFamily(2001) /* Mac1 */, MTLGPUFamilyMac2, MTLGPUFamily(4001) /* MacCatalyst1 */, MTLGPUFamily(4002) /* MacCatalyst2 */,
+    MTLGPUFamilyCommon1, MTLGPUFamilyCommon2, MTLGPUFamilyCommon3, MTLGPUFamilyMetal3, MTLGPUFamilyMetal4,
 };
 
 // The first number after the Macs' that Metal knows. Those three are for GPUs that get no new features: their shaders reach the compiler
-// translated back to AIR 2.7, without what is newer. What else goes by the number, this device answers itself.
+// translated back to AIR 2.7, without what is newer. What else goes by the number, this device answers itself. Being no number of Apple's own
+// GPUs, it has the base class ask for Mac1 and Mac2 only: no Apple family turns on an answer of its.
 constexpr NSUInteger macFeatureProfile = 10003;
 
 constexpr uint32_t threadgroupMemory = 32768;          // the A830's cs_shared_mem_size, freedreno_devices.py

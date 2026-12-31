@@ -263,16 +263,14 @@ void Translator::addLeaves(llvm::Type *t, bool inShader, Leaves &leaves) {
         return;
     }
     auto *g = !t->isPointerTy() ? type(t) : inShader || pointerBits(t) == 32 ? glsl_uint_type() : glsl_uint64_t_type();
-    leaves.push_back(nir_local_variable_create(impl, g, t->isPointerTy() && t->getPointerAddressSpace() == Resources ? "resource" : "phi"));
+    leaves.push_back({nir_local_variable_create(impl, g, "phi"), t});
 }
 
 void Translator::put(const Value &v, const Leaves &leaves, unsigned &at) {
     if (v.def) {
-        nir_variable *to = leaves.at(at++);
-        nir_def *x = v.def;
-        if (glsl_get_bit_size(to->type) == 64 && to->name && !strcmp(to->name, "resource"))
-            x = kept(x, llvm::PointerType::get(module.getContext(), Resources));
-        else if (glsl_get_bit_size(to->type) == 64 && tableOf(x)) x = tableAddress(x);
+        auto [to, type] = leaves.at(at++);
+        nir_def *x = kept(v.def, type);
+        if (glsl_get_bit_size(to->type) == 64 && tableOf(x)) x = tableAddress(x);
         if (glsl_get_bit_size(to->type) != x->bit_size) x = glsl_get_bit_size(to->type) == 64 ? amongBuffers(x) : nir_u2uN(&b, x, 32);
         nir_store_var(&b, to, x, nir_component_mask(x->num_components));
     }
@@ -280,7 +278,7 @@ void Translator::put(const Value &v, const Leaves &leaves, unsigned &at) {
 }
 
 Value Translator::take(llvm::Type *t, const Leaves &leaves, unsigned &at) {
-    if (!t->isAggregateType()) return {nir_load_var(&b, leaves.at(at++))};
+    if (!t->isAggregateType()) return {nir_load_var(&b, leaves.at(at++).variable)};
     Value v;
     for (unsigned i = 0, n = memberCount(t); i < n; ++i) v.members.push_back(take(memberType(t, i), leaves, at));
     return v;
@@ -413,8 +411,7 @@ Value Translator::select(nir_def *condition, const Value &x, const Value &y, llv
 
 nir_def *Translator::compare(const llvm::CmpInst &i, nir_def *x, nir_def *y) {
     using C = llvm::CmpInst;
-    if (auto *t = i.getOperand(0)->getType(); t->isPointerTy() && t->getPointerAddressSpace() == Resources)
-        x = kept(x, t), y = kept(y, t);
+    x = kept(x, i.getOperand(0)->getType()), y = kept(y, i.getOperand(0)->getType());
     if (x->bit_size != y->bit_size) x = amongBuffers(x), y = amongBuffers(y);
     if (x->bit_size == 1 && i.isIntPredicate()) {
         switch (i.getPredicate()) {

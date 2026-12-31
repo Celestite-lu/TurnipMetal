@@ -179,7 +179,8 @@ public:
 
 private:
     using Frame = std::unordered_map<const llvm::Value *, Value>;
-    using Leaves = std::vector<nir_variable *>;
+    struct Leaf { nir_variable *variable; llvm::Type *type; };
+    using Leaves = std::vector<Leaf>;
 
     // translator.cpp
     Value filled(llvm::Type *, bool zero);

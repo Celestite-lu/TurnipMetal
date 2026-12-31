@@ -357,10 +357,11 @@ fragment float4 place(float4 position [[position]]) {
 kernel void turn(imageblock<Pixel, imageblock_layout_implicit> block, ushort2 at [[thread_position_in_threadgroup]]) {
     if (at.y & 1) return;
     Pixel pixel = block.read(at);
+    const ushort all = (1 << block.get_num_samples()) - 1;
     pixel.color = pixel.color.gbra * 2 - 0.25;
-    block.write(pixel, at);
+    block.write(pixel, at, all);
     pixel.copy = block.read(at).color;
-    block.write(pixel, at);
+    block.write(pixel, at, all);
 }
 )metal"]);
     for (MTLPixelFormat format : {MTLPixelFormatB5G6R5Unorm, MTLPixelFormatA1BGR5Unorm, MTLPixelFormatABGR4Unorm, MTLPixelFormatBGR5A1Unorm,
@@ -404,6 +405,47 @@ kernel void turn(imageblock<Pixel, imageblock_layout_implicit> block, ushort2 at
         }
 }
 
+// The draws reach a corner of a pass that takes many parts of the tile memory. The function runs everywhere with what was set for it.
+void corner() {
+    id<MTLLibrary> functions = library(@R"metal(
+struct Pixel { float4 color [[color(0)]]; };
+vertex float4 v(uint id [[vertex_id]], constant float &part [[buffer(0)]]) { return float4((cover(id).xy + 1) * part - 1, 0, 1); }
+fragment float4 more() { return float4(0, 0, 1, 0); }
+kernel void place(imageblock<Pixel, imageblock_layout_implicit> block, constant float2 &scale [[buffer(0)]], device atomic_uint *ran [[buffer(1)]],
+                  ushort2 at [[thread_position_in_threadgroup]], uint2 position [[thread_position_in_grid]]) {
+    Pixel pixel = block.read(at);
+    pixel.color.xy = float2(position) * scale;
+    block.write(pixel, at);
+    if (all(at == 0)) atomic_fetch_add_explicit(ran, 1, memory_order_relaxed);
+}
+)metal");
+    const std::vector<MTLPixelFormat> formats{MTLPixelFormatRGBA32Float};
+    id<MTLRenderPipelineState> adds = drawing(functions, @"more", formats, true), places = tilePipeline(functions, @"place", formats);
+    constexpr int across = 3000, down = 2000;
+    id<MTLTexture> image = target(across, down);
+    id<MTLBuffer> ran = buffer(sizeof(uint32_t));
+    render(passTo(image), ^(id<MTLRenderCommandEncoder> encoder) {
+        const float scale[2] = {2, 3};
+        [encoder setTileBytes:scale length:sizeof scale atIndex:0];
+        [encoder setTileBuffer:ran offset:0 atIndex:1];
+        for (float part : {0.125f, 0.0625f}) {
+            [encoder setVertexBytes:&part length:sizeof part atIndex:0];
+            draw(encoder, adds);
+            if (part == 0.125f) dispatchTiles(encoder, places);
+        }
+    });
+    const uint32_t tiles = (across + 31) / 32 * ((down + 31) / 32);
+    expect(contents<uint32_t>(ran)[0] == tiles, @"%u of %u tiles", contents<uint32_t>(ran)[0], tiles);
+    expectPixels(image, @"placed", ^Color(int x, int y) {
+        const float from = (x + 0.5f) / across + (down - y - 0.5f) / down;       // the corner
+        return {2.f * x, 3.f * y, float((from < 0.25f) + (from < 0.125f)), 0};
+    });
+}
+
+PARTNER(cornerAgain) {
+    corner();
+    channel.send(1);
+}
 PARTNER(tradeAgain) {
     trade();
     channel.send(1);
@@ -582,6 +624,37 @@ kernel void light(imageblock<Pixel, imageblock_layout_implicit> block, constant 
         }
     });
     expectPixels(image, @"lit twice", ^Color(int x, int y) { return {1 + x + 0.5f, 1 + 1.5f * (y + 0.5f), 1 + 2.5f, 2}; });
+}
+
+CASE("tile.same-pipeline") {
+    // The draws in front of a tile function and behind it share a pipeline, whose fragments take what the vertices say.
+    id<MTLLibrary> functions = library(@R"metal(
+struct Corner { float4 position [[position]]; float2 at; };
+struct Pixel { float4 color [[color(0)]]; };
+vertex Corner v(uint id [[vertex_id]]) { return {cover(id), cover(id).xy}; }
+fragment float4 say(Corner in [[stage_in]]) { return float4(in.at, 1, 1); }
+kernel void scale(imageblock<Pixel, imageblock_layout_implicit> block, ushort2 at [[thread_position_in_threadgroup]]) {
+    Pixel pixel = block.read(at);
+    pixel.color *= 4;
+    block.write(pixel, at);
+}
+)metal");
+    id<MTLRenderPipelineState> says = drawing(functions, @"say", {MTLPixelFormatRGBA32Float}, true);
+    id<MTLRenderPipelineState> scales = tilePipeline(functions, @"scale", {MTLPixelFormatRGBA32Float});
+    for (int i = 0; i < 20; i++) {
+        id<MTLTexture> image = target(width, height);
+        render(passTo(image), ^(id<MTLRenderCommandEncoder> encoder) {
+            draw(encoder, says);
+            dispatchTiles(encoder, scales);
+            draw(encoder, says);
+        });
+        expectPixels(image, @"said twice", ^Color(int x, int y) { return {5 * (2 * (x + 0.5f) / width - 1), 5 * (1 - 2 * (y + 0.5f) / height), 5, 5}; }, 1e-3f);
+    }
+}
+
+CASE("tile.draws-in-a-corner", 60) {
+    corner();
+    again("cornerAgain");
 }
 
 CASE("tile.reduction") {

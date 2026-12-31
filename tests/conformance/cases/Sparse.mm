@@ -209,9 +209,20 @@ CASE("sparse.tail") {
     map(image, MTLRegionMake2D(0, 0, 1, 1), last);         // one of its levels brings them all
     expect(heap.usedSize == image.tailSizeInBytes, @"the tail has %lu bytes and takes %lu", image.tailSizeInBytes, heap.usedSize);
     for (NSUInteger level = 0; level <= last; level++) number(image, uint32_t(level + 1), level);
-    for (NSUInteger level = 0; level <= last; level++)
-        expectNumbers(image, tile, uint32_t(level + 1), [NSString stringWithFormat:@"level %lu", level],
-                      ^bool(NSUInteger, NSUInteger) { return level >= tail; }, level);
+    const auto look = [&](id<MTLTexture> at, NSString *what, bool there) {
+        for (NSUInteger level = 0; level <= last; level++)
+            expectNumbers(at, tile, uint32_t(level + 1), [NSString stringWithFormat:@"%@, level %lu", what, level],
+                          ^bool(NSUInteger, NSUInteger) { return there && level >= tail; }, level);
+    };
+    look(image, @"mapped", true);
+    id<MTLTexture> other = sparse(heap, descriptor);       // and one of them takes them all along
+    change(^(id<MTLResourceStateCommandEncoder> encoder) {
+        [encoder moveTextureMappingsFromTexture:image sourceSlice:0 sourceLevel:last sourceOrigin:MTLOriginMake(0, 0, 0)
+                                     sourceSize:MTLSizeMake(image.tailSizeInBytes / 16384, 1, 1)
+                                      toTexture:other destinationSlice:0 destinationLevel:last destinationOrigin:MTLOriginMake(0, 0, 0)];
+    });
+    look(image, @"moved away", false);
+    look(other, @"moved", true);
 }
 
 CASE("sparse.indirect") {
@@ -657,9 +668,15 @@ kernel void get(texture2d<uint, access::read> image [[texture(0)]], constant uin
     };
     look(one, true);
     check(@"four tiles and the tail", ^bool(NSUInteger x, NSUInteger) { return x >= 1; }, true);
-    const MTL4CopySparseTextureMappingOperation copies[] = {{MTLRegionMake2D(1, 0, 2, 1), 0, 0, MTLOriginMake(1, 0, 0), 0, 0},
-                                                            {MTLRegionMake2D(0, 0, tailTiles, 1), tail, 0, MTLOriginMake(0, 0, 0), tail, 0}};
-    [queue copyTextureMappingsFromTexture:one toTexture:two operations:copies count:2];
+    const MTL4CopySparseTextureMappingOperation tiles = {MTLRegionMake2D(1, 0, 2, 1), 0, 0, MTLOriginMake(1, 0, 0), 0, 0};
+    [queue copyTextureMappingsFromTexture:one toTexture:two operations:&tiles count:1];
+    // The tail, by its last level: that of a view, which says itself that its tail begins there.
+    const NSUInteger last = one.mipmapLevelCount - 1;
+    id<MTLTexture> view = [two newTextureViewWithPixelFormat:two.pixelFormat textureType:two.textureType levels:NSMakeRange(last, 1)
+                                                      slices:NSMakeRange(0, 1)];
+    expect(last > tail && !view.firstMipmapInTail, @"the tail of the view of level %lu begins at its level %lu", last, view.firstMipmapInTail);
+    const MTL4CopySparseTextureMappingOperation whole = {MTLRegionMake2D(0, 0, tailTiles, 1), last, 0, MTLOriginMake(0, 0, 0), 0, 0};
+    [queue copyTextureMappingsFromTexture:one toTexture:view operations:&whole count:1];
     look(two, false);
     check(@"copied mappings", ^bool(NSUInteger x, NSUInteger y) { return x >= 1 && !y; }, true);
     const MTL4UpdateSparseTextureMappingOperation none = {MTLSparseTextureMappingModeUnmap, MTLRegionMake2D(1, 0, 1, 2), 0, 0, 0};

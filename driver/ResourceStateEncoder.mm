@@ -13,10 +13,7 @@ void update(AdrenoTexture *texture, MTLSparseTextureMappingMode mode, MTLRegion 
     SparseTiles &tiles = *texture->_sparse;
     AdrenoHeap *const heap = (AdrenoHeap *)texture->_heap;
     // The levels of the tail get their memory together, whichever of them is named.
-    if (texture->_firstLevel + level >= tiles.tail.firstLevel) {
-        level = tiles.tail.firstLevel - texture->_firstLevel;
-        region = MTLRegionMake2D(0, 0, tiles.tail.tiles, 1);
-    }
+    if (texture->_firstLevel + level >= tiles.tail.firstLevel) region = MTLRegionMake2D(0, 0, tiles.tail.tiles, 1);
     for (const adreno::Tile &tile : [texture tilesOf:region level:level slice:slice]) {
         if (mode == MTLSparseTextureMappingModeUnmap) [heap unmap:tile of:tiles];
         else if (![heap map:tile of:tiles]) return logRefusal(@"a tile of a sparse heap that has none left");

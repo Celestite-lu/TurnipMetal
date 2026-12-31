@@ -296,8 +296,13 @@ NSUInteger textureBufferBytes(MTLTextureDescriptor *descriptor) { return descrip
     return true;
 }
 
+// The levels of the tail share one row of tiles, which goes by the first of them. A view may begin behind that one.
 - (std::vector<adreno::Tile>)tilesOf:(const MTLRegion &)region level:(NSUInteger)level slice:(NSUInteger)slice {
-    return _sparse->within(region, _firstLevel + level, _firstSlice + slice);
+    if (level >= _shape.levels) {
+        logRefusal([NSString stringWithFormat:@"tiles of level %lu of a texture that has %lu", level, _shape.levels]);
+        return {};
+    }
+    return _sparse->within(region, std::min<NSUInteger>(_firstLevel + level, _sparse->tail.firstLevel), _firstSlice + slice);
 }
 
 - (bool)findMemory {

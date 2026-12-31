@@ -356,8 +356,8 @@ template <nir_op op> nir_def *inclusive(nir_builder *b, nir_def **x) { return ni
 nir_def *down(nir_builder *b, nir_def *x, nir_def *count) { return nir_shuffle_down(b, x, nir_u2u32(b, count)); }
 nir_def *up(nir_builder *b, nir_def *x, nir_def *count) { return nir_shuffle_up(b, x, nir_u2u32(b, count)); }
 nir_def *shuffle(nir_builder *b, nir_def *x, nir_def *index) {
-    index = nir_u2u32(b, index);
-    return nir_def_is_const(index) ? nir_read_invocation(b, x, index) : nir_shuffle(b, x, index);
+    nir_def *wide = nir_u2u32(b, index);               // no constant before Mesa folds it
+    return nir_def_is_const(index) ? nir_read_invocation(b, x, wide) : nir_shuffle(b, x, wide);
 }
 // Without a thread that far off Metal leaves the result open. MLX's reductions to an index count on one that does no harm: the thread's own.
 nir_def *downWithin(nir_builder *b, nir_def *x, nir_def *count) {

@@ -35,7 +35,7 @@ kernel void run(device float *all [[buffer(0)]], constant uint &results [[buffer
     SAY(simd_and(uint(value))) SAY(simd_or(uint(value))) SAY(simd_xor(uint(value)))
     SAY(simd_prefix_exclusive_sum(value)) SAY(simd_prefix_inclusive_sum(value))
     SAY(simd_prefix_exclusive_product(factor)) SAY(simd_prefix_inclusive_product(factor))
-    SAY(simd_broadcast_first(value)) SAY(simd_broadcast(value, ushort(2))) SAY(simd_is_first()) SAY(simd_any(value == TYPE(7))) SAY(simd_all(value != TYPE(7)))
+    SAY(simd_broadcast_first(value)) SAY(simd_broadcast(value, ushort(2))) SAY(simd_shuffle(value, ushort(2))) SAY(simd_is_first()) SAY(simd_any(value == TYPE(7))) SAY(simd_all(value != TYPE(7)))
     VOTES(simd_ballot(odd)) VOTES(simd_active_threads_mask())
     SAY(simd_ballot(odd).any()) SAY(simd_ballot(odd).all()) SAY(simd_ballot(value > TYPE(0)).all()) SAY(simd_ballot(value > TYPE(7)).any())
     SAY(simd_shuffle(value, ushort(width - 1 - lane))) SAY(simd_shuffle_xor(value, ushort(5)))
@@ -90,6 +90,7 @@ const std::vector<Check> &checks() {
         {"prefix_inclusive_product", [](G g, int lane, int) { return fold(g, 1, multiply, lane + 1); }},
         {"broadcast_first", [](G g, int, int) { return g.begin()->second.value; }},
         {"broadcast", [](G g, int, int) { return at(g, 2); }},
+        {"shuffle, from one lane", [](G g, int, int) { return at(g, 2); }},
         {"is_first", [](G g, int lane, int) { return float(lane == g.begin()->first); }},
         {"any", [](G g, int, int) { return float(fold(g, 0, [](float x, const Thread &t) { return x + (t.value == 7); }) > 0); }},
         {"all", [](G g, int, int) { return float(fold(g, 0, [](float x, const Thread &t) { return x + (t.value == 7); }) == 0); }},

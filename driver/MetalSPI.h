@@ -13,6 +13,9 @@ NS_ASSUME_NONNULL_BEGIN
 extern "C" size_t IOSurfaceGetOffsetOfPlane(IOSurfaceRef surface, size_t plane);
 extern "C" uint32_t IOSurfaceGetCompressionTypeOfPlane(IOSurfaceRef surface, size_t plane);
 
+// What _MTLTextureUsageString calls BlockWritesOnly. CoreAnimation makes its blurs so: a kernel writes them, an imageblock at a time.
+constexpr MTLTextureUsage MTLTextureUsageBlockWritesOnly = MTLTextureUsage(0x10000);
+
 // Metal's compile-time statistics flag byte, written by __MTLSetCompileTimeStatisticsEnabled.
 extern "C" uint8_t _MTLCompilePerformanceStatisticsEnabled(void);
 

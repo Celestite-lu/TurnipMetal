@@ -696,6 +696,53 @@ kernel void run(texture2d<float, access::read_write> image [[texture(0)]], textu
     expect(texture(descriptor).usage == read, @"the usage of a swizzled one is %#lx", texture(descriptor).usage);
 }
 
+CASE("texture.written-in-blocks") {
+    // The usage of CoreAnimation's blurs, whose kernel writes one level after another through a single texture.
+    const auto blocks = MTLTextureUsage(0x10000);          // MTLTextureUsageBlockWritesOnly in Metal.framework
+    MTLTextureDescriptor *descriptor = textureDescriptor(MTLPixelFormatRGBA8Unorm, 64, 64, MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget | blocks);
+    descriptor.mipmapLevelCount = 3;
+    descriptor.storageMode = MTLStorageModePrivate;
+    id<MTLTexture> whole = texture(descriptor), part = texture(descriptor);
+    id<MTLTexture> view = [part newTextureViewWithPixelFormat:MTLPixelFormatRGBA8Unorm textureType:MTLTextureType2D levels:NSMakeRange(1, 2)
+                                                       slices:NSMakeRange(0, 1)];
+    const std::vector<uint32_t> nothing(64 * 64);
+    for (id<MTLTexture> image in @[whole, part])
+        for (NSUInteger level = 0; level < 3; level++) fill(image, nothing.data(), 4, level);
+    id<MTLComputePipelineState> state = kernel(@R"metal(
+struct Pixel { half4 color; };
+kernel void run(imageblock<Pixel, imageblock_layout_explicit> block, texture2d<half, access::write> image [[texture(0)]],
+                constant ushort &level [[buffer(0)]], ushort2 at [[thread_position_in_threadgroup]], ushort2 group [[threadgroup_position_in_grid]],
+                ushort thread_index [[thread_index_in_threadgroup]]) {
+    const ushort2 corner = group * 8;
+    block.data(at)->color = half4(half2(corner + at) / 255, half(level + 1) / 255, 1);
+    threadgroup_barrier(mem_flags::mem_threadgroup_imageblock);
+    if (thread_index == 0) image.write(block.slice(block.data(ushort2(0))->color), corner, level);
+}
+)metal");
+    const auto write = [&](id<MTLTexture> image) {
+        compute(^(id<MTLComputeCommandEncoder> encoder) {
+            [encoder setComputePipelineState:state];
+            [encoder setTexture:image atIndex:0];
+            for (uint16_t level = 0; level < 2; level++) {
+                [encoder setBytes:&level length:sizeof level atIndex:0];
+                [encoder dispatchThreadgroups:MTLSizeMake(image.width / 8 >> level, image.height / 8 >> level, 1)
+                        threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
+            }
+        });
+    };
+    write(whole);
+    write(view);
+    for (int i = 0; i < 2; i++)
+        for (int level = 0; level < 3; level++) {
+            const int written = level - i;                 // counted as the kernel does
+            expectPixels(colors(i ? part : whole, NSUInteger(level)), 64 >> level,
+                         [NSString stringWithFormat:@"level %d of %s", level, i ? "the one with a view" : "the whole one"], ^Color(int x, int y) {
+                if (written < 0 || written > 1) return {};
+                return {float(x) / 255, float(y) / 255, float(written + 1) / 255, 1};
+            }, 0.001f);
+        }
+}
+
 // Metal 4.1's reads take a sampler, for clamp_to_edge, and an offset. The edge is that of the level.
 CASE("texture.read-to-the-edge") {
     MTLCompileOptions *options = [MTLCompileOptions new];

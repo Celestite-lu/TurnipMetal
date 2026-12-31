@@ -1609,6 +1609,28 @@ ret i32 %r }"""
 define i32 @helper() { ret i32 50 }"""
         self.assertEqual([88, 88], self.run_with(importer, exporter, main=main))
 
+    def test_a_library_declares_a_texture_read_in_its_own_way(self):
+        """Apple's compilers return the texel alone or with its residency, by the same name."""
+        plain, pair = '<4 x float> @air.read_texture_2d.v4f32(ptr addrspace(1)', '{ <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1)'
+        library = f"""declare {plain}, <2 x i32>, i32, i32)
+define float @look(ptr addrspace(1) %t) {{
+%x = call {plain} %t, <2 x i32> <i32 1, i32 0>, i32 0, i32 1)
+%r = extractelement <4 x float> %x, i32 0
+ret float %r }}"""
+        main = air.kernel(f"""%a = call float @look(ptr addrspace(1) %t)
+%b = call {pair} %t, <2 x i32> zeroinitializer, i32 0, i32 1)
+%c = extractvalue {{ <4 x float>, i8 }} %b, 0
+%d = extractelement <4 x float> %c, i32 0
+%r0 = fadd float %a, %d""", [], ['float'], f'declare float @look(ptr addrspace(1))\ndeclare {pair}, <2 x i32>, i32, i32)',
+                          extra=[('ptr addrspace(1) %t', '!"air.texture", !"air.location_index", i32 0, i32 1, !"air.read"')])
+        heap = lab.Heap()
+        image = heap.texture(1, RGBA32F, 16, 2, 1)
+        lab.upload(image, struct.pack('<8f', 3, 0, 0, 0, 40, 0, 0, 0))
+        nir, header = lab.compile(air.assemble(main), lab.COMPUTE, libraries=[air.assemble(library)])
+        out = lab.Buffer(bytes(4))
+        lab.dispatch(nir, header, lab.record(header, heap, {0: out.address}, {0: image}), (1, 1, 1), (1, 1, 1))
+        self.assertEqual((43,), struct.unpack('<f', out.bytes()))
+
     def test_a_struct_global_is_reshaped_and_checked(self):
         main = air.kernel("""%p = load %Pair, ptr addrspace(2) @pair
 %a = extractvalue %Pair %p, 0

@@ -105,13 +105,7 @@ private:
     llvm::Value *materialize(llvm::Value *value) override {
         if (auto *f = llvm::dyn_cast<llvm::Function>(value)) {
             if (f->isDeclaration()) {
-                freeName(f->getName());
-                if (auto *known = module.getNamedValue(f->getName())) {
-                    auto *existing = llvm::dyn_cast<llvm::Function>(known);
-                    if (!existing || !sameShape(existing->getFunctionType(), f->getFunctionType()))
-                        throw Refusal("A dynamic library has another " + f->getName().str());
-                    return existing;
-                }
+                freeName(f->getName());                // a call has a type of its own, which is what counts
                 return module.getOrInsertFunction(f->getName(), f->getFunctionType(), f->getAttributes()).getCallee();
             }
             auto *copy = llvm::Function::Create(f->getFunctionType(), llvm::GlobalValue::InternalLinkage, f->getName(), module);

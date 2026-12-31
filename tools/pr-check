@@ -8,7 +8,8 @@ options, the rules it holds commits to and its output are the same there and her
   tools/pr-check --plan FILE [--base REF]
 
 What differs is how the host tests run: tools/test runs, at each commit, those the commit touches; for --release all of them at HEAD, where a
-skipped one fails. They run in a worktree kept in build/pr-check, beside its build directory, so that Mesa is built once."""
+skipped one fails. They run in a worktree kept in build/pr-check, beside its build directory, so that Mesa is built once. The rules a review goes
+by are the main repository's CONTRIBUTING.en.md, then this one's."""
 from collections import defaultdict
 import hashlib
 import os
@@ -19,11 +20,12 @@ import tomllib
 import types
 import urllib.request
 
-URL = 'https://raw.githubusercontent.com/yzddmr6/onepluspad-2pro-macos/5bea1c180a4f1a48018a32a26e43470cb74ed686/'
+URL = 'https://raw.githubusercontent.com/yzddmr6/onepluspad-2pro-macos/ede33955e5b02f346e289b990e442e5199b0b36f/'
 FILES = {  # with their SHA-256
-    'tools/pr-check': 'dd27992e9d11e07d93bec554824ca06710003d4afc4b1977c13434f962c140da',
-    '.github/review-prompt.md': '96a909c7ebdbb5bb6f86947227c6f4e997aa87adbbf550cc6c363cd5220b84d9',
-    'docs/contributing-examples.en.md': '52d47562652cb1a757f82c67bf1e1427ef9540cac2c425ff4d8a5d0ff2fe2b84',
+    'CONTRIBUTING.en.md': '9fafb544ad9ce17c0bef6096ee87ce56e9af229c7c25345812070ae20977a484',
+    'tools/pr-check': 'f081218698e33b02f914e083c057f0732f1ed769cda557f9e6a9021bbf564455',
+    '.github/review-prompt.md': 'c58ad37dbccc11c91ca00a44a60101641d39f6e58cde39673b58c241ef3d2208',
+    'docs/contributing-examples.en.md': '39414f10071d4c288f5c778c9d915c46766f0ab4a145abd91dd3c368aaaed827',
 }
 
 
@@ -42,7 +44,8 @@ def shared(path):
 def run_tests(check, commits, diffs, release):
     tree, build = check.ROOT / 'build/pr-check/tree', check.ROOT / 'build/pr-check/build'
     build.mkdir(parents=True, exist_ok=True)
-    skipped = defaultdict(list)
+    skipped, head = defaultdict(list), commits[-1][0]
+    touched = {file.new for files in diffs.values() for file in files}
     for rev, short, _ in commits[-1:] if release else commits:
         table = tomllib.loads(check.git('show', f'{rev}:tests/host-tests.toml'))['test']
         changed = {path for file in diffs[rev] for path in (file.old, file.new)}
@@ -60,20 +63,25 @@ def run_tests(check, commits, diffs, release):
             if line.startswith('skip '):
                 skipped[line.removeprefix('skip ')].append(short)
         if done.returncode:
-            tail = '\n    '.join(done.stdout.rstrip().splitlines()[-20:])
-            check.report('FAIL', 'tests', short, f'tools/test {" ".join(names)}: fix the code (not the test) until it passes. Last lines:\n    {tail}')
+            place = check.error_place(rev, head, done.stdout, touched) or ('tests/host-tests.toml', 1)
+            check.fail('tests', short, f'tools/test {" ".join(names)} exited with {done.returncode}', 'fix the code (not the test) until it passes',
+                       *place, check.log_tail(done.stdout))
     for test, shorts in skipped.items():
-        check.report('FAIL' if release else 'NOTE', 'tests', test.split(':')[0], f'skipped at {", ".join(shorts)}: {test.split(": ", 1)[1]}'
-                     + ('; a release skips none' if release else ''))
+        name, why = test.split(': ', 1)
+        (check.fail if release else check.note)('tests', name, f'skipped at {", ".join(shorts)}: {why}',
+                                                'a release skips none' if release else 'the maintainers run it')
 
 
 def main():
     check = types.ModuleType('pr_check')
     check.__file__ = __file__
     exec(compile(shared('tools/pr-check'), 'onepluspad-2pro-macos/tools/pr-check', 'exec'), check.__dict__)
-    for name in ('rule_file', 'plan_rule_file'):     # this repository's rules, and the main one's prompt and examples
-        own = getattr(check, name)
-        setattr(check, name, lambda base, path, own=own: shared(path) if path in FILES else own(base, path))
+    for name in ('rule_file', 'plan_rule_file'):
+        def rules(base, path, own=getattr(check, name)):
+            main_one = shared(path) if path in FILES else ''
+            return main_one if path != 'CONTRIBUTING.en.md' else main_one + '\n' + (own(base, path) or '')
+        setattr(check, name, rules)
+    check.PERFORMANCE = ('driver/', 'backend/', 'compiler/', 'kernel/', 'mesa/', 'pins/', 'gpu_abi.h', 'shader_abi.h')
     check.INPUTS = dict.fromkeys(runpy.run_path(str(check.ROOT / 'tools/test'))['NEEDS'], {})
     check.check_tests = lambda commits, diffs, release: run_tests(check, commits, diffs, release)
     check.main()

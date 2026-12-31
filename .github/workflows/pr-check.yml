@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: BSD-2-Clause-Patent
 # tools/pr-check on every pull request, the command a contributor runs: on the pull request's own commits (not GitHub's merge commit), with its
 # description. The script is the base branch's copy, so a pull request cannot change the checks it is held to. The driver itself is not built:
-# that takes Apple's SDK.
+# that takes Apple's SDK. The token reads and there are no secrets, so a stranger's code may run here. The name of the job, pr-check, is the check
+# dev requires.
 name: pr-check
 on:
   pull_request:
@@ -9,6 +10,9 @@ on:
     types: [opened, synchronize, reopened, edited]
 permissions:
   contents: read
+concurrency:
+  group: pr-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   pr-check:
     runs-on: ubuntu-26.04

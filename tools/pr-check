@@ -53,8 +53,8 @@ def run_tests(check, commits, diffs, release):
         if (tree / '.git').is_file():
             subprocess.run(['git', '-C', tree, 'checkout', '-q', '--force', '--detach', rev], check=True)
         else:
-            check.git('worktree', 'prune')
-            check.git('worktree', 'add', '-q', '--detach', tree, rev)
+            # --force: a tree that was deleted is still registered.
+            check.git('worktree', 'add', '-q', '--force', '--detach', tree, rev)
             (tree / 'build').symlink_to(build)
         done = subprocess.run([tree / 'tools/test', 'format', 'headers', *names], cwd=tree, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, errors='replace')

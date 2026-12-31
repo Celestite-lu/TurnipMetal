@@ -2363,13 +2363,12 @@ static void withoutCommandsAJobIsItsWaits(Queue *queue) {
 }
 
 static void eventsCrossProcesses() {
-    Event *event = makeEvent(device, 3);
-    const mach_port_t port = exportEvent(device, event);
-    CHECK(port);
+    const mach_port_t port = fake::makeEventPort(3);
+    Event *event = openEvent(device, port);
     Event *same = openEvent(device, port);
-    CHECK(same && value(same) == 3);
+    CHECK(event && same && value(event) == 3 && value(same) == 3);
     signal(device, same, 8);
-    CHECK(value(event) == 8 && !openEvent(device, 0xdead));
+    CHECK(value(event) == 8 && !openEvent(device, 0) && !openEvent(device, 0xdead));
     freeEvent(device, event);
     freeEvent(device, same);
 }

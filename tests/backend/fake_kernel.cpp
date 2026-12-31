@@ -90,6 +90,15 @@ void finish(size_t count) { std::lock_guard lock(mutex); end(count, false); }
 void fault(size_t count) { std::lock_guard lock(mutex); end(count, true); }
 void loseGpu() { std::lock_guard lock(mutex); __atomic_store_n(&page.lost, 1, __ATOMIC_RELEASE); changed.notify_all(); }
 
+uint32_t makeEventPort(uint64_t initial) {
+    std::lock_guard lock(mutex);
+    const uint32_t slot = nextSlot++;
+    page.slots[slot] = initial;
+    const uint32_t name = uint32_t(0x1000 + ports.size());
+    ports[name] = slot;
+    return name;
+}
+
 const Bo *find(uint64_t iova) {
     auto next = bos.upper_bound(iova);
     if (next == bos.begin())
@@ -235,7 +244,7 @@ static kern_return_t call(uint32_t method, const char *in, size_t inBytes, void 
         return KERN_SUCCESS;
     case GpuMethodEventCreate: {
         const auto &event = *reinterpret_cast<const GpuEventCreate *>(in);
-        if (event.port && !ports.count(event.port))
+        if (event.zero || (event.port && (event.initial || !ports.count(event.port))))
             return kIOReturnBadArgument;
         const uint32_t slot = event.port ? ports[event.port] : nextSlot++;
         if (!event.port)
@@ -244,12 +253,6 @@ static kern_return_t call(uint32_t method, const char *in, size_t inBytes, void 
         timelines[nextHandle++] = slot;
         return KERN_SUCCESS;
     }
-    case GpuMethodEventExport:
-        if (!timelines.count(handle))
-            return kIOReturnBadArgument;
-        *static_cast<GpuPort *>(out) = {uint32_t(0x1000 + ports.size())};
-        ports[static_cast<GpuPort *>(out)->name] = timelines[handle];
-        return KERN_SUCCESS;
     case GpuMethodEventSignal:
         if (!timelines.count(handle))
             return kIOReturnBadArgument;

@@ -21,12 +21,7 @@ static Event *event(const GpuEventCreate &request) {
 }
 
 Event *makeEvent(Device *, uint64_t value) { return event({.initial = value}); }
-Event *openEvent(Device *, mach_port_t port) { return event({.port = port}); }
-
-mach_port_t exportEvent(Device *, Event *event) {
-    GpuPort port;
-    return kernel::call(GpuMethodEventExport, GpuHandle{event->handle}, &port) == KERN_SUCCESS ? port.name : MACH_PORT_NULL;
-}
+Event *openEvent(Device *, mach_port_t port) { return port ? event({.port = port}) : nullptr; }
 
 uint64_t value(const Event *event) { return kernel::slot(event->slot); }
 void signal(Device *, Event *event, uint64_t value) { kernel::call(GpuMethodEventSignal, GpuPoint{event->handle, value}); }

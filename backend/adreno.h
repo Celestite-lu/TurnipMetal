@@ -234,7 +234,6 @@ void freeQueue(Device *, Queue *);
 struct Event;                                          // a timeline; other processes may share it
 Event *makeEvent(Device *, uint64_t value);
 Event *openEvent(Device *, mach_port_t);
-mach_port_t exportEvent(Device *, Event *);
 uint64_t value(const Event *);
 void signal(Device *, Event *, uint64_t value);
 void freeEvent(Device *, Event *);

@@ -494,6 +494,54 @@ fragment float4 show(const threadgroup uint *part [[threadgroup(3)]]) { return f
     });
 }
 
+CASE("tile.indirect-commands") {
+    // The draws on both sides of a tile function are commands: what they keep in a pixel and in its tile is the pass's.
+    id<MTLLibrary> functions = library([everywhere stringByAppendingString:@R"metal(
+struct Kept { uint number [[raster_order_group(0)]]; };
+struct Placed { Kept kept [[imageblock_data]]; };
+fragment Placed place(float4 position [[position]]) { return {{uint(position.x) * 3 + uint(position.y) * 7}}; }
+kernel void gather(imageblock<Kept, imageblock_layout_explicit> block, threadgroup atomic_uint *most [[threadgroup(0)]],
+                   ushort2 at [[thread_position_in_threadgroup]]) {
+    if (all(at == 0)) atomic_store_explicit(most, 0, memory_order_relaxed);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    threadgroup_imageblock Kept *one = block.data(at);
+    atomic_fetch_max_explicit(most, one->number, memory_order_relaxed);
+    one->number += 5;
+}
+fragment float4 show(Kept kept [[imageblock_data]], const threadgroup uint *most [[threadgroup(0)]]) { return float4(kept.number, *most, 0, 1); }
+)metal"]);
+    id<MTLRenderPipelineState> draws[2], gathers = tilePipeline(functions, @"gather", {MTLPixelFormatRGBA32Float});
+    MTLIndirectCommandBufferDescriptor *descriptor = [MTLIndirectCommandBufferDescriptor new];
+    descriptor.commandTypes = MTLIndirectCommandTypeDraw;
+    descriptor.inheritBuffers = YES;
+    descriptor.inheritPipelineState = NO;
+    id<MTLIndirectCommandBuffer> commands = [device newIndirectCommandBufferWithDescriptor:descriptor maxCommandCount:2 options:MTLResourceStorageModeShared];
+    require(commands, @"no indirect command buffer");
+    for (NSUInteger i = 0; i < 2; i++) {
+        MTLRenderPipelineDescriptor *one = renderDescriptor(functions);
+        one.fragmentFunction = function(functions, i ? @"show" : @"place");
+        one.supportIndirectCommandBuffers = YES;
+        draws[i] = pipeline(one);
+        id<MTLIndirectRenderCommand> command = [commands indirectRenderCommandAtIndex:i];
+        [command setRenderPipelineState:draws[i]];
+        [command drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3 instanceCount:1 baseInstance:0];
+    }
+    id<MTLTexture> image = target(640, 480);
+    MTLRenderPassDescriptor *pass = passTo(image);
+    pass.tileWidth = pass.tileHeight = 32;
+    pass.threadgroupMemoryLength = 16;
+    pass.imageblockSampleLength = std::max({draws[0].imageblockSampleLength, draws[1].imageblockSampleLength, gathers.imageblockSampleLength});
+    render(pass, ^(id<MTLRenderCommandEncoder> encoder) {
+        [encoder setThreadgroupMemoryLength:16 offset:0 atIndex:0];
+        [encoder executeCommandsInBuffer:commands withRange:NSMakeRange(0, 1)];
+        dispatchTiles(encoder, gathers);
+        [encoder executeCommandsInBuffer:commands withRange:NSMakeRange(1, 1)];
+    });
+    expectPixels(image, @"each pixel's number, and the greatest of its tile", ^Color(int x, int y) {
+        return {float(x * 3 + y * 7 + 5), float((x / 32 * 32 + 31) * 3 + (y / 32 * 32 + 31) * 7), 0, 1};
+    });
+}
+
 CASE("tile.memoryless") {
     // What such functions are for: two images that never leave the pass, and a light over them. Tiles of 16x16.
     id<MTLLibrary> functions = library([everywhere stringByAppendingString:@R"metal(

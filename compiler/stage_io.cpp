@@ -116,8 +116,7 @@ void Translator::assignArguments() {
     auto &a = stage.arguments;
     for (auto &input : entry.inputs) {
         if (input.kind() == "imageblock" && input.semantic() == "explicit") {        // which the calls do not name
-            const auto what = [&] { return "The imageblock " + input.name() + ", which has an explicit layout, is not supported "; };
-            if (key.takesCommands) throw Refusal(what() + "with indirect command buffers");
+            if (key.takesCommands) throw Refusal("The imageblock " + input.name() + ", which has an explicit layout, is not supported in the dispatches of indirect command buffers");
             stage.imageblockBytes = input.value("imageblock_data_size").value_or(0);
             if (!isTile()) a.threadgroupBuffers |= 1u << shader::imageblockMemory;
         }

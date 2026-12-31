@@ -455,7 +455,7 @@ Pipeline *_Nullable findVariant(PipelineVariants<Pipeline *> &variants, uint64_t
     if (_mapsColors) return @"whose colours the encoder maps";
     if (_amplifies) return @"that amplifies vertices";
     if (_ordered) return @"whose fragments wait for others or read the attachments";
-    if (_fragment.arguments.readsPositions) return @"whose fragments ask for the sample positions of the pass";
+    if (_fragment.arguments.readsPositions || _fragment.arguments.readsTiles) return @"whose fragments ask for the sample positions or the tiles of the pass";
     return _descriptor.rasterizationEnabled ? nil : @"without rasterization";
 }
 static std::mutex choosableLock;

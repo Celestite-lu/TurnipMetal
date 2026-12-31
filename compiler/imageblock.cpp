@@ -17,7 +17,6 @@ static nir_def *loadTiles(nir_builder *b, shader::Stage stage, const shader::Arg
 }
 
 nir_def *Translator::tileWords(uint32_t offset, unsigned words) {
-    if (key.takesCommands) throw Refusal("Imageblocks and the threadgroup memory of a render pass are not supported with indirect command buffers");
     stage.arguments.readsTiles = 1;
     return loadTiles(&b, entry.stage, stage.arguments, offset, words);
 }

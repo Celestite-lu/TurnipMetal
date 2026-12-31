@@ -412,6 +412,8 @@ done:'''
         self.assertEqual([100 * y + x if x < 5 and y < 3 else 0 for x, y in place], air.unpack('float', lab.download(slots[1], 32 * 8 * 4)))
         self.assertEqual([100 * y + x for x, y in place], air.unpack('i32', lab.download(slots[2], 32 * 8 * 4, layer=1)))
         self.assertEqual(77 + 8, air.unpack('i32', out.bytes())[0])
+        with self.assertRaisesRegex(lab.Refused, 'dispatches of indirect command buffers'):
+            lab.compile(self.source(), lab.COMPUTE, takes_commands=True)
 
 
 class Shared(unittest.TestCase):
@@ -470,16 +472,22 @@ ret void
 
     def test_all_find_the_same(self):
         """In each layer its own."""
+        self.find_the_same(None)
+
+    def test_the_draws_of_commands_find_it_too(self):
+        self.find_the_same(bytes(32))
+
+    def find_the_same(self, pushed):
         layers = 2
         pixels, sums = lab.Buffer(bytes(16 * SIZE * SIZE * layers)), lab.Buffer(bytes(32 * 4 * layers))
         tiles = lab.Buffer(struct.pack('<12I2Q', 2, 2, layers, 0, 0, 0, 8, 8, 2, 2, 16, 32, pixels.address, sums.address))
         target = Target(lab.Heap(), layers=layers)
-        draw(LAYERED, self.WRITES, [target], instances=layers, tiles=(tiles.address, 0, 0))
+        draw(LAYERED, self.WRITES, [target], instances=layers, tiles=(tiles.address, 0, 0), pushed=pushed)
         self.assertEqual([(x + y + 1.0, 100 * y + x) for y in range(SIZE) for x in range(SIZE)] * layers, [(p[0], p[3]) for p in struct.iter_unpack('<f2ei4x', pixels.bytes())])
         nir, header = lab.compile(air.assemble(self.TILE), lab.COMPUTE, samples=1)
         self.assertEqual((12, 256), (header.imageblockBytes, header.threadgroupBytes))
         lab.dispatch(nir, header, lab.record(header, lab.Heap(), threadgroup={2: 16}, tiles=(tiles.address, 8, 8)), (2, 2, layers), (8, 8, 1))
-        draw(LAYERED, self.READS, [target], instances=layers, tiles=(tiles.address, 0, 0), threadgroup={2: 16})
+        draw(LAYERED, self.READS, [target], instances=layers, tiles=(tiles.address, 0, 0), threadgroup={2: 16}, pushed=pushed)
         total = lambda x, y: sum(100 * (y // 8 * 8 + j) + x // 8 * 8 + i for j in range(8) for i in range(8))
         for layer in range(layers):
             # Quads of threads are numbered one after the other, so the last pixel of the tile is across from the first.
@@ -501,12 +509,11 @@ ret void
     def test_a_fragment_function_that_returns_a_pixel(self):
         header = lab.compile(air.assemble(self.WRITES), lab.FRAGMENT)[1]
         self.assertEqual((12, True, True, 1), (header.imageblockBytes, header.ordered, header.testsFirst, header.arguments.readsTiles))
-        for source, key, why in ((self.WRITES, {'takes_commands': True}, 'indirect command'),
-                                 (self.WRITES.replace('!"air.imageblock_master"', '!"air.alias_implicit_imageblock", !"air.imageblock_master"'), {}, 'shares the memory'),
-                                 (self.WRITES.replace('!"air.render_target", i32 0, i32 0', '!"air.depth", !"air.any"').replace('<4 x float> zeroinitializer', 'float 0.0')
-                                  .replace('<{ <4 x float>', '<{ float'), {}, 'its depth')):
+        for source, why in ((self.WRITES.replace('!"air.imageblock_master"', '!"air.alias_implicit_imageblock", !"air.imageblock_master"'), 'shares the memory'),
+                            (self.WRITES.replace('!"air.render_target", i32 0, i32 0', '!"air.depth", !"air.any"').replace('<4 x float> zeroinitializer', 'float 0.0')
+                             .replace('<{ <4 x float>', '<{ float'), 'its depth')):
             with self.subTest(why), self.assertRaisesRegex(lab.Refused, why):
-                lab.compile(air.assemble(source), lab.FRAGMENT, **key)
+                lab.compile(air.assemble(source), lab.FRAGMENT)
 
 
 if __name__ == '__main__':

@@ -387,15 +387,19 @@ Pipeline *_Nullable findVariant(PipelineVariants<Pipeline *> &variants, uint64_t
         .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
         .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
     };
-    constexpr uint32_t most = 16384;                   // pixels that a pass has either way
-    const VkViewport everywhere = {.width = most, .height = most, .maxDepth = 1};
-    const VkRect2D all = {.extent = {most, most}};
+    const VkRect2D all = {.extent = {16384, 16384}};    // more than any pass has
     const VkPipelineViewportStateCreateInfo viewport = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
         .viewportCount = 1,
-        .pViewports = &everywhere,
         .scissorCount = 1,
         .pScissors = &all,
+    };
+    // A triangle that is much larger than the pass has its sides clipped where they do not belong.
+    const VkDynamicState set = VK_DYNAMIC_STATE_VIEWPORT;
+    const VkPipelineDynamicStateCreateInfo dynamic = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+        .dynamicStateCount = 1,
+        .pDynamicStates = &set,
     };
     const VkPipelineRasterizationStateCreateInfo rasterization = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
@@ -439,6 +443,7 @@ Pipeline *_Nullable findVariant(PipelineVariants<Pipeline *> &variants, uint64_t
         .pMultisampleState = &multisample,
         .pDepthStencilState = &depthStencil,
         .pColorBlendState = &blendInfo,
+        .pDynamicState = &dynamic,
         .layout = _device->_gpu->layout,
     };
     VkPipeline pipeline = VK_NULL_HANDLE;

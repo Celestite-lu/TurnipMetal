@@ -1760,7 +1760,7 @@ static void aTileFunctionRunsForEveryTile(Queue *queue) {
         const VkRenderingAttachmentLocationInfo locations = {
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_LOCATION_INFO, .colorAttachmentCount = 1, .pColorAttachmentLocations = &nowhere};
         vkCmdSetRenderingAttachmentLocations(child, &locations);
-        drawBehindTiles(child, draws, layers);
+        drawBehindTiles(child, draws, {size.width, size.height, layers});
         CHECK(tu_cmd_buffer_from_handle(child)->vk.dynamic_graphics_state.cal.color_map[0] == MESA_VK_ATTACHMENT_UNUSED);
         draw(child, draws, size, 1);
         CHECK(vkEndCommandBuffer(child) == VK_SUCCESS);

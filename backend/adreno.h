@@ -111,7 +111,7 @@ void expectTileFunctions(VkCommandBuffer, std::span<const uint64_t> tiles, VkExt
 // Runs the bound one for every tile, behind the draws before it and in front of those after it. Push constants from 0 on are like dispatch's.
 void dispatchTiles(VkCommandBuffer, uint64_t tiles, const uint32_t (&threadsPerTile)[2], uint32_t threadgroupBytes);
 // A triangle for each layer, which no visibility result counts. All that is set stays, but the bound pipeline does not.
-void drawBehindTiles(VkCommandBuffer, VkPipeline, uint32_t layers);
+void drawBehindTiles(VkCommandBuffer, VkPipeline, VkExtent3D pass);
 
 // Commands on memory by its address, for which Vulkan wants a VkBuffer. VK_KHR_device_address_commands has them; Turnip has not got it yet.
 struct Memory { uint64_t address, bytes; };            // at address zero: none

@@ -249,7 +249,7 @@ void clockCheck() {
     times.print("clock", 1e3, "ms");
 }
 
-// ---- submits: one small dispatch, committed and waited for
+// ---- submits: one small dispatch, committed and waited for, and a shared event
 
 void submits() {
     id<MTLComputePipelineState> state = computePipeline(function(@"touch"));
@@ -291,6 +291,22 @@ void submits() {
         wake.print(rhythm + "GPU end to return", 1e6, "us");
         cpu.print(rhythm + "CPU of the process", 1e6, "us");
     }
+    // From a signal of the CPU's that a committed command buffer waits for to the one that command buffer answers with.
+    id<MTLSharedEvent> event = [device newSharedEvent];
+    Samples answer;
+    for (uint64_t value = 1; value < 4000; value += 2) {
+        @autoreleasepool {
+            id<MTLCommandBuffer> commands = [queue commandBuffer];
+            [commands encodeWaitForEvent:event value:value];
+            [commands encodeSignalEvent:event value:value + 1];
+            [commands commit];
+            const double began = now();
+            event.signaledValue = value;
+            if (![event waitUntilSignaledValue:value + 1 timeoutMS:5000]) quit(@"the GPU's signal never comes");
+            answer.add(now() - began);
+        }
+    }
+    answer.print("shared event, there and back", 1e6, "us");
 }
 
 // Cycles of this core in a second of the thread's time: a chain of multiplications, three cycles each. The core's clock changes by a

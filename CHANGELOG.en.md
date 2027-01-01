@@ -5,7 +5,7 @@
 
 ## 1.3.0
 
-2027-01-02
+2027-01-01
 
 Supports the Apple 4 to Apple 7, Metal 3 and Mac Catalyst feature sets, adds temporal upscaling to MetalFX, and fixes problems in the compiler, textures and command queues. Large shaders compile in about 70% less time, and Flutter applications take 45% less GPU time per frame. On the Adreno 830, 407 of 408 conformance tests pass; the other occasionally misses a presentation handler added after the commit, as in 1.2.0.
 

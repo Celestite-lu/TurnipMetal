@@ -10,7 +10,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class AdrenoEvent, AdrenoFence, AdrenoResidencySet;
+@protocol AdrenoTimeline;
+@class AdrenoFence, AdrenoResidencySet;
 class MeshMemory;
 
 // What the driver does between commands, on a thread of the queue's: with the GPU done with those before, and before it begins those after,
@@ -44,9 +45,9 @@ public:
     NSError *_Nullable failure() const { return _failure; }
     void use(AdrenoResidencySet *set);
 
-    void waitForEvent(AdrenoEvent *event, uint64_t value);
-    void waitBeforeAll(AdrenoEvent *event, uint64_t value);
-    void signalEvent(AdrenoEvent *event, uint64_t value);
+    void waitForEvent(id<AdrenoTimeline> event, uint64_t value);
+    void waitBeforeAll(id<AdrenoTimeline> event, uint64_t value);
+    void signalEvent(id<AdrenoTimeline> event, uint64_t value);
     void call(QueueCall call);
     void updateFence(AdrenoFence *fence, Units after);
     void waitForFence(AdrenoFence *fence, Units before);

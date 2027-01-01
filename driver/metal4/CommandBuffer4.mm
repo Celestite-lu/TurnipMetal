@@ -92,8 +92,8 @@ void Recorded::add(OpenPass &&encoded, MTL4RenderEncoderOptions options) {
 
 // ---- events, which system frameworks order command buffers by as in Metal 3
 
-- (void)encodeSignalEvent:(id<MTLEvent>)event value:(uint64_t)value { _recorded->recording->signalEvent((AdrenoEvent *)event, value); }
-- (void)encodeWaitForEvent:(id<MTLEvent>)event value:(uint64_t)value { _recorded->recording->waitForEvent((AdrenoEvent *)event, value); }
+- (void)encodeSignalEvent:(id<MTLEvent>)event value:(uint64_t)value { _recorded->recording->signalEvent((id<AdrenoTimeline>)event, value); }
+- (void)encodeWaitForEvent:(id<MTLEvent>)event value:(uint64_t)value { _recorded->recording->waitForEvent((id<AdrenoTimeline>)event, value); }
 - (void)encodeWaitForEvent:(id<MTLEvent>)event value:(uint64_t)value timeout:(uint32_t)timeout { [self encodeWaitForEvent:event value:value]; }
 
 // ---- timestamps

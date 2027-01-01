@@ -328,14 +328,16 @@ void startThread(const char *name, std::function<void()> run) {
 - (id<MTLFence>)newFence { return [[AdrenoFence alloc] initWithDevice:self]; }
 
 - (id<MTLEvent>)newEvent { return [[AdrenoEvent alloc] initWithDevice:self]; }
-- (id<MTLSharedEvent>)newSharedEvent { return [[AdrenoEvent alloc] initWithDevice:self]; }
+- (id<MTLSharedEvent>)newSharedEvent { return [[[AdrenoSharedEvent alloc] init] withDevice:self]; }
 - (id<MTLSharedEvent>)newSharedEventWithOptions:(NSInteger)options {
-    return [[AdrenoEvent alloc] initWithDevice:self options:options];
+    return [[[AdrenoSharedEvent alloc] initWithOptions:options] withDevice:self];
 }
 - (id<MTLSharedEvent>)newSharedEventWithHandle:(MTLSharedEventHandle *)handle {
-    return [[AdrenoEvent alloc] initWithDevice:self handle:handle];
+    return [[[AdrenoSharedEvent alloc] initWithSharedEventHandle:handle] withDevice:self];
 }
-- (id<MTLSharedEvent>)newSharedEventWithMachPort:(mach_port_t)port { return [[AdrenoEvent alloc] initWithDevice:self port:port]; }
+- (id<MTLSharedEvent>)newSharedEventWithMachPort:(mach_port_t)port {
+    return [[[AdrenoSharedEvent alloc] initWithMachPort:port] withDevice:self];
+}
 
 - (void)sampleTimestamps:(MTLTimestamp *)cpu gpuTimestamp:(MTLTimestamp *)gpu {
     static mach_timebase_info_data_t base;

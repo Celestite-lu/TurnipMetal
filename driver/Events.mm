@@ -1,38 +1,51 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #import "Events.h"
 
+#include <algorithm>
+
 @implementation AdrenoEvent {
     AdrenoDevice *__unsafe_unretained _device;
 }
+@synthesize timeline = _timeline;
 
 - (instancetype)initWithDevice:(AdrenoDevice *)device {
-    if (!(self = [super init])) return nil;
+    if (!(self = [super init]) || !(_timeline = adreno::makeEvent(device->_gpu, 0))) return nil;
     _device = device;
-    return (_event = adreno::openEvent(device->_gpu, self.eventPort)) ? self : nil;
+    return self;
 }
-- (instancetype)initWithDevice:(AdrenoDevice *)device options:(NSInteger)options {
-    if (!(self = [super initWithOptions:options])) return nil;
-    _device = device;
-    return (_event = adreno::openEvent(device->_gpu, self.eventPort)) ? self : nil;
-}
-- (instancetype)initWithDevice:(AdrenoDevice *)device handle:(MTLSharedEventHandle *)handle {
-    if (!(self = [super initWithSharedEventHandle:handle])) return nil;
-    _device = device;
-    return (_event = adreno::openEvent(device->_gpu, self.eventPort)) ? self : nil;
-}
-- (instancetype)initWithDevice:(AdrenoDevice *)device port:(mach_port_t)port {
-    if (!(self = [super initWithMachPort:port])) return nil;
-    _device = device;
-    return (_event = adreno::openEvent(device->_gpu, self.eventPort)) ? self : nil;
+- (void)dealloc {
+    if (_timeline) adreno::freeEvent(_device->_gpu, _timeline);
 }
 
+- (id<MTLDevice>)device { return _device; }
+- (BOOL)supportsRollback { return NO; }
+- (BOOL)enableBarrier { return NO; }
+- (void)setEnableBarrier:(BOOL)enable {}
+
+@end
+
+@implementation AdrenoSharedEvent {
+    AdrenoDevice *__unsafe_unretained _device;
+}
+@synthesize timeline = _timeline;
+
+- (instancetype)withDevice:(AdrenoDevice *)device {
+    _device = device;
+    return (_timeline = adreno::openEvent(device->_gpu, self.eventPort)) ? self : nil;
+}
 - (void)dealloc {
-    if (_event) adreno::freeEvent(_device->_gpu, _event);
+    if (_timeline) adreno::freeEvent(_device->_gpu, _timeline);
 }
 
 - (id<MTLDevice>)device { return _device; }
 - (BOOL)enableBarrier { return NO; }
 - (void)setEnableBarrier:(BOOL)enable {}
+
+// The kernel tells IOSurface of a signal right after the command buffer is done, and this process may look in between.
+- (uint64_t)signaledValue { return std::max(super.signaledValue, adreno::value(_timeline)); }
+- (BOOL)waitUntilSignaledValue:(uint64_t)value timeoutMS:(uint64_t)milliseconds {
+    return self.signaledValue >= value || [super waitUntilSignaledValue:value timeoutMS:milliseconds];
+}
 
 @end
 

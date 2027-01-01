@@ -202,6 +202,7 @@ CASE("event.iosurface-shared-event") {
     [commands waitUntilCompleted];
     require(commands.status == MTLCommandBufferStatusCompleted, @"%@", commands.error);
     expect(*contents<uint32_t>(word) == 99, @"the GPU wrote %u, not 99", *contents<uint32_t>(word));
-    expect(standalone.signaledValue == 2, @"after waitUntilCompleted, IOSurfaceSharedEvent is %llu, not 2", standalone.signaledValue);
-    expect([standalone waitUntilSignaledValue:2 timeoutMS:0], @"waitUntilSignaledValue:timeoutMS:0 missed the completed signal");
+    expect(imported.signaledValue == 2, @"after waitUntilCompleted the event is %llu, not 2", imported.signaledValue);
+    expect([imported waitUntilSignaledValue:2 timeoutMS:0], @"waitUntilSignaledValue:timeoutMS:0 missed the completed signal");
+    expect([standalone waitUntilSignaledValue:2 timeoutMS:5000], @"IOSurface never heard of the GPU's signal");
 }

@@ -91,8 +91,8 @@
 
 // ---- events
 
-- (void)encodeWaitForEvent:(id<MTLEvent>)event value:(uint64_t)value { _recording->waitForEvent((AdrenoEvent *)event, value); }
-- (void)encodeSignalEvent:(id<MTLEvent>)event value:(uint64_t)value { _recording->signalEvent((AdrenoEvent *)event, value); }
+- (void)encodeWaitForEvent:(id<MTLEvent>)event value:(uint64_t)value { _recording->waitForEvent((id<AdrenoTimeline>)event, value); }
+- (void)encodeSignalEvent:(id<MTLEvent>)event value:(uint64_t)value { _recording->signalEvent((id<AdrenoTimeline>)event, value); }
 - (void)encodeSignalEvent:(id<MTLEvent>)event value:(uint64_t)value agentMask:(uint64_t)agents {
     [self encodeSignalEvent:event value:value];
 }

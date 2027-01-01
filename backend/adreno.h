@@ -231,10 +231,10 @@ struct Queue;
 Queue *makeQueue(Device *);
 void freeQueue(Device *, Queue *);
 
-struct Event;                                          // a timeline; other processes may share it
+struct Event;                                          // a timeline
 Event *makeEvent(Device *, uint64_t value);
-Event *openEvent(Device *, mach_port_t);
-uint64_t value(const Event *);
+Event *openEvent(Device *, mach_port_t);                // the value of an IOSurfaceSharedEvent, which others may signal and wait for
+uint64_t value(const Event *);                         // of an opened one, at least what this device's work brought it to
 void signal(Device *, Event *, uint64_t value);
 void freeEvent(Device *, Event *);
 
@@ -249,10 +249,7 @@ uint64_t submit(Device *, Queue *, std::span<const VkCommandBuffer>, std::span<c
 uint64_t completed(const Queue *);                     // read from memory, no system call
 uint64_t newestFault(const Queue *);                   // the newest value whose work hung or faulted
 bool wait(Device *, const Queue *, uint64_t value, uint64_t deadline);  // mach_absolute_time; false when it passes or the GPU is lost
-bool wait(Device *, const Event *, uint64_t value, uint64_t deadline);  // the same
-constexpr size_t mostWaitPoints = 255;                 // that one call to the kernel can name
-bool waitAny(Device *, std::span<const EventPoint>);   // sleeps at once, until one is reached; false when the GPU is lost
-bool waitAny(Device *, const Queue *, uint64_t value, const EventPoint &);                          // the same, for either
+bool waitAny(Device *, const Queue *, uint64_t value, const EventPoint &);   // sleeps at once, until one is reached; false when the GPU is lost
 uint64_t hostTime(const Device *, uint64_t timestamp);                  // as mach_absolute_time
 uint64_t nanoseconds(uint64_t timestamp);              // since the GPU's counter was 0; all ones stay so, for a timestamp there is none of
 uint64_t gpuTime(const Device *, uint64_t hostTime);                    // the nanoseconds of then

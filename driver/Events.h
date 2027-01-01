@@ -4,14 +4,18 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface AdrenoEvent : _MTLSharedEvent {
-@public
-    adreno::Event *_event;
-}
+// What the GPU waits for and signals: every event.
+@protocol AdrenoTimeline <MTLEvent>
+@property (readonly) adreno::Event *timeline;
+@end
+
+@interface AdrenoEvent : _MTLObjectWithLabel <AdrenoTimeline>
 - (nullable instancetype)initWithDevice:(AdrenoDevice *)device;
-- (nullable instancetype)initWithDevice:(AdrenoDevice *)device options:(NSInteger)options;
-- (nullable instancetype)initWithDevice:(AdrenoDevice *)device handle:(nullable MTLSharedEventHandle *)handle;
-- (nullable instancetype)initWithDevice:(AdrenoDevice *)device port:(mach_port_t)port;
+@end
+
+// IOSurface's, which other processes and the screen can wait for as well. To be made with one of the initializers of _MTLSharedEvent.
+@interface AdrenoSharedEvent : _MTLSharedEvent <AdrenoTimeline>
+- (nullable instancetype)withDevice:(AdrenoDevice *)device;
 @end
 
 // Orders the encoders of one queue. Work of an earlier command buffer is done with its memory before the next begins, so a fence only

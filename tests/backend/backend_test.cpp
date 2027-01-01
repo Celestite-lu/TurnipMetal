@@ -2356,9 +2356,8 @@ static void withoutCommandsAJobIsItsWaits(Queue *queue) {
     const EventPoint waits[] = {{event, 4}}, signals[] = {{event, 5}};
     const uint64_t done = submit(device, queue, {}, {}, waits, signals);
     CHECK(done && fake::jobs.back().ibs.empty() && completed(queue) < done);
-    CHECK(!wait(device, event, 5, mach_absolute_time() + 24000));
     signal(device, event, 4);
-    CHECK(completed(queue) == done && wait(device, event, 5, UINT64_MAX));
+    CHECK(completed(queue) == done && value(event) == 5);
     freeEvent(device, event);
 }
 
@@ -2373,18 +2372,17 @@ static void eventsCrossProcesses() {
     freeEvent(device, same);
 }
 
-static void oneOfSeveralEventsIsEnough() {
-    Event *never = makeEvent(device, 0), *soon = makeEvent(device, 0);
-    const EventPoint points[] = {{never, 1}, {soon, 3}};
+static void oneOfTwoIsEnough(Queue *queue) {
+    Event *alarm = makeEvent(device, 0);
+    const uint64_t never = completed(queue) + 1;
     std::thread other([&] {
         usleep(5000);
-        signal(device, soon, 2);
-        signal(device, soon, 3);
+        signal(device, alarm, 2);
+        signal(device, alarm, 3);
     });
-    CHECK(waitAny(device, points) && value(soon) == 3 && !value(never));
+    CHECK(waitAny(device, queue, never, {alarm, 3}) && value(alarm) == 3 && completed(queue) < never);
     other.join();
-    freeEvent(device, never);
-    freeEvent(device, soon);
+    freeEvent(device, alarm);
 }
 
 static void aClosedQueueFinishesItsJobs() {
@@ -2497,7 +2495,7 @@ int main(int, char **arguments) {
     waitingReadsMemoryFirst(queue);
     withoutCommandsAJobIsItsWaits(queue);
     eventsCrossProcesses();
-    oneOfSeveralEventsIsEnough();
+    oneOfTwoIsEnough(queue);
     aClosedQueueFinishesItsJobs();
     aCommandBufferIsUsedAgain(queue);
     CHECK(endsWith(alone));

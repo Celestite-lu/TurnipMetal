@@ -107,7 +107,7 @@ static AdrenoMemory *memoryOf(id<MTLDrawable> drawable) {
 
     std::mutex _lock;                                  // of what follows, and of submitting
     struct Wait {
-        AdrenoEvent *event;
+        id<AdrenoTimeline> event;
         uint64_t value;
     };
     std::vector<Wait> _waits;                          // for the next work
@@ -161,13 +161,13 @@ static AdrenoMemory *memoryOf(id<MTLDrawable> drawable) {
 
 - (void)waitForEvent:(id<MTLEvent>)event value:(uint64_t)value {
     std::lock_guard lock(_lock);
-    _waits.push_back({(AdrenoEvent *)event, value});
+    _waits.push_back({(id<AdrenoTimeline>)event, value});
 }
 - (void)waitForEvent:(id<MTLEvent>)event value:(uint64_t)value timeout:(uint16_t)timeout { [self waitForEvent:event value:value]; }
 - (void)signalEvent:(id<MTLEvent>)event value:(uint64_t)value {
     AdrenoCommit *signal = [AdrenoCommit new];
     signal->_recordings.push_back(std::make_unique<Recording>(_device));
-    signal->_recordings.front()->signalEvent((AdrenoEvent *)event, value);
+    signal->_recordings.front()->signalEvent((id<AdrenoTimeline>)event, value);
     std::lock_guard lock(_lock);
     [self submit:signal];
 }

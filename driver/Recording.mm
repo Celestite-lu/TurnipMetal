@@ -58,19 +58,19 @@ void Recording::use(AdrenoResidencySet *set) {
     os_unfair_lock_unlock(&_lock);
 }
 
-void Recording::waitForEvent(AdrenoEvent *event, uint64_t value) {
+void Recording::waitForEvent(id<AdrenoTimeline> event, uint64_t value) {
     if (_segments.empty() || _segments.back().commands || !_segments.back().signals.empty()) _segments.emplace_back();
-    _segments.back().waits.push_back({event->_event, value});
+    _segments.back().waits.push_back({event.timeline, value});
     upkeep.retain(event);
 }
-void Recording::waitBeforeAll(AdrenoEvent *event, uint64_t value) {
+void Recording::waitBeforeAll(id<AdrenoTimeline> event, uint64_t value) {
     if (_segments.empty()) _segments.emplace_back();
-    _segments.front().waits.push_back({event->_event, value});
+    _segments.front().waits.push_back({event.timeline, value});
     upkeep.retain(event);
 }
-void Recording::signalEvent(AdrenoEvent *event, uint64_t value) {
+void Recording::signalEvent(id<AdrenoTimeline> event, uint64_t value) {
     if (_segments.empty()) _segments.emplace_back();
-    _segments.back().signals.push_back({event->_event, value});
+    _segments.back().signals.push_back({event.timeline, value});
     upkeep.retain(event);
 }
 

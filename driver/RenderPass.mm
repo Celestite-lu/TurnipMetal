@@ -355,10 +355,11 @@ void RenderPass::record(Recording &recording, std::span<PassPart *const> parts) 
         part->copies.refresh(recording);
     }
     leaveOutUnused(usedColors);
+    const auto covers = [&](AdrenoTexture *target) { return _width == target->_shape.width && _height == target->_shape.height; };
     Copies targets;
     forEachAttachment([&](const Attachment &one) {
-        if (one.texture && one.texture->_copied) targets.add(one.texture, stores(one.store));
-        if (one.resolveTexture && one.resolveTexture->_copied) targets.add(one.resolveTexture, resolves(one.store));
+        if (one.texture && one.texture->_copied) targets.add(one.texture, stores(one.store), one.load != MTLLoadActionLoad && covers(one.texture));
+        if (one.resolveTexture && one.resolveTexture->_copied) targets.add(one.resolveTexture, resolves(one.store), covers(one.resolveTexture));
     });
     targets.refresh(recording);
 

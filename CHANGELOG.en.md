@@ -17,6 +17,8 @@ Reports the GPU families Apple 4 to Apple 7 and Metal 3. MetalFX upscales over t
 - **Tile functions** may be fragment functions, and an imageblock with a layout of its own may share the memory of the color attachments, by @wuyi-levard. Colors drawn behind a tile function no longer follow the encoder's attachment map, by @wuyi-levard too; memory of the tile alone is asked for again after it could not be had, in part by @stmtc233.
 - **Shared events** are the system's own, so IOSurface can wait for them, and a Metal 4 program no longer leaves an error in the system's log with every frame, by @wuyi-levard.
 - **Atomic operations** keep the memory order that a shader asks for.
+- **Compile time**: shaders with a large `switch` in a loop compile faster and in less memory, to the same code. One with 800 cases went from 11.3 to 3.4 seconds on a computer, and from 2.1 GB to 210 MB.
+- **Tile functions**: colors drawn behind a tile function no longer follow the encoder's attachment map, by @wuyi-levard; memory of the tile alone is asked for again after it could not be had, in part by @stmtc233.
 - **Queues and samplers**: a closed queue goes as soon as its jobs are done, and object and mesh functions have linked functions of their own, by @cyq1017.
 
 ## 1.2.0

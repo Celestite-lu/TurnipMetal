@@ -56,6 +56,12 @@ def single(x):
     return struct.unpack('<f', struct.pack('<f', x))[0]
 
 
+# x * y + z at the ends of the signed and the unsigned range, one behind them, and brought back by z: (type, its bits, rows)
+SATURATING = [(f'i{n}', n, [(0, 0, 0), (-1, 0, -1), (-1, 1, 0), (-1, 1, 1), (-1, 2, 0), (1 << n // 2, 1 << n // 2, 0), (low, -1, 0), (low, -1, -1), (low, 1, 0), (low, 1, -1),
+                            (high, 2, -high), (high, 2, 1 - high), (low, 2, high), (low, 2, low), (-12345, 17, -99), (-12345, -17, 99), (high // 5, 7, 13)])
+              for n, low, high in ((n, -1 << n - 1, (1 << n - 1) - 1) for n in (32, 64))]
+
+
 # name: ([types of the operands], type of the result, operands, expected value, relative tolerance)
 UNARY = {
     'fabs': (GENERAL, abs, 0), 'floor': (GENERAL, math.floor, 0), 'ceil': (GENERAL, math.ceil, 0), 'trunc': (GENERAL, math.trunc, 0),
@@ -127,6 +133,8 @@ CASES |= {
     'mul_hi.s.i32': ([I, I], I, pairs(WHOLE, [3, -0x40000000]), lambda x, y: (x * y) >> 32, 0),
     'mul_hi.u.i32': ([I, I], I, pairs(WHOLE, [3, -0x40000000]), lambda x, y: signed((unsigned(x) * unsigned(y)) >> 32, 32), 0),
     'mad_hi.s.i32': ([I, I, I], I, [(x, 0x40000000, 5) for x in WHOLE], lambda x, y, z: signed(((x * y) >> 32) + z, 32), 0),
+    **{f'mad_sat.s.{i}': ([i] * 3, i, rows, lambda x, y, z, n=n: clamp(x * y + z, -2 ** (n - 1), 2 ** (n - 1) - 1), 0) for i, n, rows in SATURATING},
+    **{f'mad_sat.u.{i}': ([i] * 3, i, rows, lambda x, y, z, n=n: signed(min(unsigned(x, n) * unsigned(y, n) + unsigned(z, n), 2 ** n - 1), n), 0) for i, n, rows in SATURATING},
     'rotate.i32': ([I, I], I, pairs([0x12345678, 1], [0, 1, 4, 31, 32, 33]), lambda x, n: signed(unsigned(x) << n % 32 | unsigned(x) >> (32 - n % 32), 32), 0),
     'popcount.i32': ([I], I, [(x,) for x in WHOLE], lambda x: bin(unsigned(x)).count('1'), 0),
     'popcount.i64': (['i64'], 'i64', [(0,), (-1,), (0x123456789abcdef,)], lambda x: bin(unsigned(x, 64)).count('1'), 0),

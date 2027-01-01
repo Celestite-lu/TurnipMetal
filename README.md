@@ -8,7 +8,7 @@
 面向 Adreno 的完整 Metal 驱动：用户态驱动、着色器编译器与内核调度核心。<br>
 系统把它当作一块普通的 GPU 加载，桌面、应用与机器学习框架无需改动。
 
-![Metal](https://img.shields.io/badge/Metal-3%20%7C%204-lightgrey) ![GPU](https://img.shields.io/badge/GPU-Adreno%20830-red) ![tests](https://img.shields.io/badge/conformance-360%2F360-brightgreen) [![license](https://img.shields.io/badge/license-BSD--2--Clause--Patent-blue)](LICENSE)
+![Metal](https://img.shields.io/badge/Metal-3%20%7C%204-lightgrey) ![GPU](https://img.shields.io/badge/GPU-Adreno%20830-red) ![tests](https://img.shields.io/badge/conformance-407%2F408-brightgreen) [![license](https://img.shields.io/badge/license-BSD--2--Clause--Patent-blue)](LICENSE)
 
 [支持状态](#支持状态) · [性能](#性能) · [架构](#架构) · [技术路线对比](#技术路线对比) · [移植](#移植) · [构建](#构建) · [English](README.en.md)
 
@@ -16,9 +16,9 @@
 
 <sub>屏幕画面为真机截图，机身为示意图</sub>
 
-| 360 / 360 | 约 4,500 | 32 µs | 75 词/秒 |
+| 407 / 408 | 约 4,500 | 32 µs | 75 词/秒 |
 | :---: | :---: | :---: | :---: |
-| 真机一致性用例全部通过 | MotionMark 1.3.1（Safari） | 提交一个任务并等它完成 | 本地大模型 Qwen3 0.6B（MLX） |
+| 真机一致性用例通过 | MotionMark 1.3.1（Safari） | 提交一个任务并等它完成 | 本地大模型 Qwen3 0.6B（MLX） |
 
 </div>
 
@@ -29,7 +29,7 @@
 - **以 Mesa 为基础**：分块渲染、帧缓冲压缩与硬件勘误来自 Mesa 的 Turnip 与 ir3，由上游持续维护。
 - **自带内核核心**：内存归还、跨进程时间线、多队列抢占与按用时公平调度均与芯片无关，硬件驱动只需实现一个头文件。
 - **图形与计算**：支持 OpenGL、OpenCL 与 WebGPU，以及 PyTorch、MLX 与 llama.cpp。
-- **代码精简**：用户态约 2.3 万行，没有运行时开关，除系统的合成器外，没有按应用或机型走的分支。
+- **代码精简**：用户态约 2.5 万行，没有运行时开关，除系统的合成器外，没有按应用或机型走的分支。
 
 ## 支持状态
 
@@ -56,6 +56,7 @@
 | 计算 | ✅ | SIMD 组矩阵、64 位原子操作、函数指针与函数表、动态库 |
 | 资源 | ✅ | 稀疏缓冲与稀疏贴图、参数缓冲、资源堆、跨进程共享的事件与表面 |
 | Metal 4 | ✅ | 命令队列、参数表、编译器、归档、屏障、时间戳、纹理视图池、张量与机器学习编码器 |
+| MetalFX | 🟡 | 空间与时域超分辨率；帧插值暂不可用 |
 | OpenGL、OpenCL | ✅ | 经系统自带的渲染器 |
 
 GPU 家族报告为 Apple 1–7、Mac 1–2、Mac Catalyst 1–2、Common 1–3 与 Metal 3–4。Apple 功能表里每一项的状态、缺口和正在做的人见[功能覆盖](docs/COVERAGE.md)，边界见[架构](docs/ARCHITECTURE.md#目前不支持)。
@@ -120,7 +121,7 @@ flowchart TB
 | 编译位置 | 应用进程 | 应用进程 | 系统的编译服务，结果由系统缓存 |
 | 硬件细节 | Mesa，中间隔着转译层 | 自行实现与维护 | Mesa，直接调用 |
 | 命令缓冲、反射、缓存 | 自写 | 自写 | 由 Metal.framework 提供 |
-| 用户态代码 | 约 5.4 万行 | 约 17.9 万行 | **约 2.3 万行** |
+| 用户态代码 | 约 5.4 万行 | 约 17.9 万行 | **约 2.5 万行** |
 | 提交一个任务并等它完成 | 204 µs | 67 µs | **32 µs** |
 | 适合 | 快速支持一款新 GPU | 针对单款 GPU 深度优化 | 完整的桌面系统，长期维护 |
 
@@ -143,7 +144,7 @@ tools/build            # 得到 build/TurnipMetal.bundle
 tools/test             # 不需要设备的全部测试
 ```
 
-在 Linux 上构建，工具链位于容器中，macOS SDK 需自行从 Xcode 提取。每个 [Release](../../releases) 附有在真机上通过全量测试的驱动包。
+在 Linux 上构建，工具链位于容器中，macOS SDK 需自行从 Xcode 提取。每个 [Release](../../releases) 附有在真机上跑过全量测试的驱动包，结果见[更新记录](CHANGELOG.md)。
 
 ## 参与
 

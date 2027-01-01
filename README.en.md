@@ -8,7 +8,7 @@
 A complete Metal driver for Adreno: user-space driver, shader compiler and the core of the kernel driver.<br>
 The system loads it like any other GPU. The desktop, applications and machine learning frameworks run unchanged.
 
-![Metal](https://img.shields.io/badge/Metal-3%20%7C%204-lightgrey) ![GPU](https://img.shields.io/badge/GPU-Adreno%20830-red) ![tests](https://img.shields.io/badge/conformance-360%2F360-brightgreen) [![license](https://img.shields.io/badge/license-BSD--2--Clause--Patent-blue)](LICENSE)
+![Metal](https://img.shields.io/badge/Metal-3%20%7C%204-lightgrey) ![GPU](https://img.shields.io/badge/GPU-Adreno%20830-red) ![tests](https://img.shields.io/badge/conformance-407%2F408-brightgreen) [![license](https://img.shields.io/badge/license-BSD--2--Clause--Patent-blue)](LICENSE)
 
 [Status](#status) · [Performance](#performance) · [Architecture](#architecture) · [Approaches compared](#approaches-compared) · [Porting](#porting) · [Building](#building) · [中文](README.md)
 
@@ -16,7 +16,7 @@ The system loads it like any other GPU. The desktop, applications and machine le
 
 <sub>The screen is a capture from the device, the body is an illustration</sub>
 
-| 360 / 360 | about 4,500 | 32 µs | 75 tokens/s |
+| 407 / 408 | about 4,500 | 32 µs | 75 tokens/s |
 | :---: | :---: | :---: | :---: |
 | conformance cases pass on the device | MotionMark 1.3.1 (Safari) | to submit a job and wait for it | Qwen3 0.6B on the tablet (MLX) |
 
@@ -29,7 +29,7 @@ The system loads it like any other GPU. The desktop, applications and machine le
 - **Built on Mesa**: tiled rendering, framebuffer compression and hardware errata come from Mesa's Turnip and ir3, which upstream maintains.
 - **Kernel core included**: memory reclaim, timelines across processes, preemption between hardware queues and fair scheduling by GPU time are all independent of the chip. A hardware driver implements a single header.
 - **Graphics and compute**: OpenGL, OpenCL and WebGPU, as well as PyTorch, MLX and llama.cpp.
-- **Compact**: about 23,000 lines in user space, with no runtime switches and no branches for particular applications or devices, the system's compositor aside.
+- **Compact**: about 25,000 lines in user space, with no runtime switches and no branches for particular applications or devices, the system's compositor aside.
 
 ## Status
 
@@ -56,6 +56,7 @@ All Snapdragon 8 Elite devices have the same GPU and share one driver bundle. Th
 | Compute | ✅ | SIMD-group matrices, 64-bit atomics, function pointers and tables, dynamic libraries |
 | Resources | ✅ | Sparse buffers and textures, argument buffers, heaps, events and surfaces shared between processes |
 | Metal 4 | ✅ | Queues, argument tables, compiler, archives, barriers, timestamps, texture view pools, tensors and the machine learning encoder |
+| MetalFX | 🟡 | Spatial and temporal upscaling; frame interpolation is not usable yet |
 | OpenGL, OpenCL | ✅ | Through the system's own renderers |
 
 The driver reports the GPU families Apple 1–7, Mac 1–2, Mac Catalyst 1–2, Common 1–3 and Metal 3–4. [Feature coverage](docs/COVERAGE.en.md) has the state of every feature in Apple's table, its gaps and who works on them; [Architecture](docs/ARCHITECTURE.en.md#not-supported) has the exact limits of each area.
@@ -120,7 +121,7 @@ Three principles:
 | Compiled in | the application | the application | the system's compiler service, cached by the system |
 | Hardware details | Mesa, behind a translation layer | implemented and maintained by the project | Mesa, called directly |
 | Command buffers, reflection, cache | its own | its own | from Metal.framework |
-| User-space code | about 54,000 lines | about 179,000 lines | **about 23,000 lines** |
+| User-space code | about 54,000 lines | about 179,000 lines | **about 25,000 lines** |
 | Submitting a job and waiting for it | 204 µs | 67 µs | **32 µs** |
 | Suited to | bringing up a new GPU quickly | deep tuning for one GPU | a complete desktop system, maintained for years |
 
@@ -143,7 +144,7 @@ tools/build            # makes build/TurnipMetal.bundle
 tools/test             # every test that needs no device
 ```
 
-Builds on Linux with the toolchain in a container; the macOS SDK has to be taken from Xcode. Each [release](../../releases) carries the bundle that passed the full test run on hardware.
+Builds on Linux with the toolchain in a container; the macOS SDK has to be taken from Xcode. Each [release](../../releases) carries the bundle that the full test ran on, on hardware; the [changelog](CHANGELOG.en.md) has the result.
 
 ## Contributing
 

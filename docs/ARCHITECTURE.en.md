@@ -102,12 +102,12 @@ flowchart TB
 
 | Module | Responsible only for | Does not know | Size |
 | --- | --- | --- | ---: |
-| Driver `driver/` | Metal's semantics: resources, encoders, read and write conflicts | registers, kernel calls, shader intermediate code | about 13,900 lines, about 1,600 of them for Metal 4 |
-| Back end `backend/` | turning what is to be drawn into Adreno commands | Metal's objects | about 2,900 lines |
-| Compiler `compiler/` | translating shaders | devices, processes, caches | about 6,600 lines |
-| Kernel `kernel/` | Memory, timelines, order; power, frequency and recovery are the hardware driver's, below `kernel/GpuHardware.h` | Shaders, render passes | about 3,200 lines |
+| Driver `driver/` | Metal's semantics: resources, encoders, read and write conflicts | registers, kernel calls, shader intermediate code | about 14,400 lines, about 1,600 of them for Metal 4 |
+| Back end `backend/` | turning what is to be drawn into Adreno commands | Metal's objects | about 3,100 lines |
+| Compiler `compiler/` | translating shaders | devices, processes, caches | about 7,300 lines |
+| Kernel `kernel/` | Memory, timelines, order; power, frequency and recovery are the hardware driver's, below `kernel/GpuHardware.h` | Shaders, render passes | about 3,400 lines |
 
-Only three headers lie between the modules, about 930 lines together. Whoever changes a module has one or two headers beside it to read, and no other outside contract.
+Only three headers lie between the modules, about 950 lines together. Whoever changes a module has one or two headers beside it to read, and no other outside contract.
 
 ## Key designs
 
@@ -179,7 +179,7 @@ This GPU runs no mesh functions in its render pass. Object and mesh functions th
 
 ### Tile shaders and imageblocks
 
-A tile function is a compute function that runs between the draws of a pass and works on what they left in the attachments. Turnip dispatches it within the pass, once for each region it renders, so nothing is written out to memory and read back in between. An implicit imageblock is the attachments themselves. This GPU's compute functions cannot write a single sample of a multisampled attachment, nor `BGR5A1`, `B5G6R5`, `ABGR4` and `A1BGR5`; such colours go to memory in the attachment's format, and a draw behind the function puts them into the attachments. What the function reads back meanwhile is what the attachment is going to hold. An imageblock with an explicit layout is memory that lasts as long as the pass and that fragment functions and tile functions share.
+A tile function is a compute function that runs between the draws of a pass and works on what they left in the attachments. Turnip dispatches it within the pass, once for each region it renders, so nothing is written out to memory and read back in between. A fragment function can be the tile function too; it then runs as one draw over the whole picture. An implicit imageblock is the attachments themselves. This GPU's compute functions cannot write a single sample of a multisampled attachment, nor `BGR5A1`, `B5G6R5`, `ABGR4` and `A1BGR5`; such colours go to memory in the attachment's format, and a draw behind the function puts them into the attachments. What the function reads back meanwhile is what the attachment is going to hold. An imageblock with an explicit layout is memory that lasts as long as the pass and that fragment functions and tile functions share.
 
 ### Memory for parts of a texture
 
@@ -238,7 +238,7 @@ There are roughly three ways in the community to give macOS the use of an Adreno
 | Recording | calls into Turnip through a translation layer and a Rust bridge | its own planning layer and PM4 emitter | the driver calls Turnip directly |
 | Command buffers, reflection, cache | its own | its own | the system's |
 | Runtime switches | 38 | about 330 | none |
-| Code in user space | about 54,000 lines | about 179,000 lines | about 23,000 lines |
+| Code in user space | about 54,000 lines | about 179,000 lines | about 25,000 lines |
 
 Snapintosh's [SnapMetal](https://github.com/Snapintosh/SnapMetal) lies between the last two: the way it reads shaders and inherits the system's base classes is closest to this project's, while it writes its own command stream and its kernel part uses Apple's IOGPU framework. It targets the Adreno X2-90 and was not measured on this tablet.
 
@@ -262,7 +262,7 @@ Each route has its strengths. An own command stream uses less CPU when recording
 
 ## Verification
 
-- **Conformance**: 360 cases run on the tablet and cover resources, blending, multisampling, tessellation, indirect commands, argument buffers, events, ray tracing, mesh and tile shaders, sparse resources, Metal 4 and recovery from faults. Their results are compared with references computed independently from the specification, in `tests/conformance/`;
+- **Conformance**: 408 cases run on the tablet and cover resources, blending, multisampling, tessellation, indirect commands, argument buffers, events, ray tracing, mesh and tile shaders, sparse resources, Metal 4 and recovery from faults. Their results are compared with references computed independently from the specification, in `tests/conformance/`;
 - **Shaders**: of the 26,990 functions in the shader libraries on the system volume of macOS 27.3, 26,956 compile (99.87%). Every function that is refused says why;
 - **Compute frameworks**: MLX's own tests, one by one; 16 operations and a training run of PyTorch, with the same results as on the CPU;
 - **The system's compute libraries**: about 480 operations of MPSGraph, Metal Performance Shaders, Core Image, Vision and Core ML, each compared with a reference on the CPU and with the previous version;
@@ -277,6 +277,7 @@ Whether something is supported can be asked of the device. What it lacks fails w
 - indirect command buffers: mesh draws, barriers between render commands (the call has no effect and reports no error), and raster, depth or stencil state of their own;
 - vertex amplification above two views, or together with tessellation or mesh functions;
 - tile shaders: a fragment function as the tile function with other than one thread for each pixel of the tile, a color attachment whose memory the explicit imageblock of the same tile function shares (`alias_implicit_imageblock`), and an imageblock with an explicit layout that a fragment function returns together with its depth or stencil. In indirect command buffers, a render pipeline that a shader chooses cannot use imageblocks or the threadgroup memory of a pass, and a dispatch cannot use an imageblock with an explicit layout;
+- MetalFX frame interpolation: it can be created, but the picture in between shows the later frame and takes too long, so do not use it;
 - rasterization rate maps save shading, not memory: the picture keeps its size. A map has one layer;
 - GPU counters other than timestamps where a pass begins and ends, and the counters of accesses to sparse textures;
 - an `fma()` that rounds once: this GPU rounds a multiplication and its addition separately, also in `a * b + c` of halves, so the last place may differ from an Apple GPU's.

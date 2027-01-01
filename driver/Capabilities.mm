@@ -25,6 +25,8 @@ constexpr NSUInteger macFeatureProfile = 10003;
 
 constexpr uint32_t threadgroupMemory = 32768;          // the A830's cs_shared_mem_size, freedreno_devices.py
 
+bool isCompositor() { return !strcmp(getprogname(), "WindowServer"); }
+
 MTLDeviceLimits limitsFor(const adreno::Device *gpu) {
     return {
         .maxFramebufferStorageBits = 1024,
@@ -65,7 +67,12 @@ MTLDeviceLimits limitsFor(const adreno::Device *gpu) {
 - (NSUInteger)featureProfile { return macFeatureProfile; }
 - (void)initLimits { *const_cast<MTLDeviceLimits *>(self.limits) = limitsFor(_gpu); }
 
-- (BOOL)supportsFamily:(MTLGPUFamily)family { return std::ranges::find(families, family) != std::end(families); }
+// From Apple4 on, Core Animation captures and blurs what is behind a layer with compute functions that write whole tiles of Apple's tile
+// memory. Its render passes do that in less than half the time here, so the compositor is told of no more than Apple3.
+- (BOOL)supportsFamily:(MTLGPUFamily)family {
+    if (family >= MTLGPUFamilyApple4 && family <= MTLGPUFamilyApple7 && isCompositor()) return NO;
+    return std::ranges::find(families, family) != std::end(families);
+}
 
 - (BOOL)supportsFeatureSet:(NSUInteger)set {
     // MTLFeatureSet_iOS_GPUFamily1_v1 to iOS_GPUFamily5_v1 are Apple families at a system version; 10000 up are the Mac's.
@@ -151,7 +158,7 @@ MTLDeviceLimits limitsFor(const adreno::Device *gpu) {
 - (BOOL)supportsUnalignedVertexFetch { return YES; }
 // Displays flip only the compositor's eight bit frames, so it must not choose these formats; it draws the layers of others that do, and
 // CAMetalLayer raises an exception for them where the answer is no.
-- (BOOL)supportsExtendedXR10Formats { return strcmp(getprogname(), "WindowServer") != 0; }
+- (BOOL)supportsExtendedXR10Formats { return !isCompositor(); }
 
 // Libraries of functions. The system has other code for GPUs without them.
 - (BOOL)supportsDynamicLibraries { return YES; }

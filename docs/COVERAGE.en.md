@@ -126,7 +126,7 @@ The family is the first Apple GPU that has the feature. These are the features o
 | Multiple viewports | ✅ | | | `raster.viewport-array` |
 | Stencil resolve | ✅ | | | `msaa.depth-and-stencil-resolve`, `depth-stencil.resolves-apart` |
 | Nonsquare tile dispatch | ✅ | | | `tile.reduction` |
-| MetalFX frame interpolation | ✅ | | | `metalfx.frame-interpolator` |
+| MetalFX frame interpolation | ✅ | | | `metalfx.frame-interpolator`, `metalfx.frame-interpolator-motion`, `metalfx.frame-interpolator-metal-4` |
 
 ### Apple 6
 
@@ -173,7 +173,7 @@ The family is the first Apple GPU that has the feature. These are the features o
 | Primitive ID | ✅ | | | `fragment.primitive-id-and-barycentrics` |
 | Barycentric coordinates | ✅ | | | `fragment.primitive-id-and-barycentrics` |
 | Mesh shading | ✅ | | | `meshes.threads-share-a-mesh`, `meshes.primitives-with-data-of-their-own`, `meshes.objects-launch-them-in-order`, `meshes.a-thousand-of-every-size`, `meshes.among-other-draws`, `metal4.meshes`, `meshes.between-other-passes`, `meshes.more-than-there-is-memory-for`, `meshes.object-threads-of-a-grid`, `meshes.points-lines-and-clip-distances`, `meshes.waiting-for-each-other`, `meshes.what-pipelines-answer` |
-| MetalFX temporal upscaling | ✅ | | | `metalfx.temporal-scaler` |
+| MetalFX temporal upscaling | ✅ | | | `metalfx.temporal-scaler`, `metalfx.temporal-scaler-metal-4` |
 | Fragment visibility count accumulation | ✅ | | | `fragment.visibility-results-add-up`, `metal4.visibility-results-add-up` |
 | Argument tables | ✅ | | | `metal4.tables-as-they-are-at-each-draw`, `metal4.pictures-in-a-table`, `metal4.vertices-by-address` |
 | Decoupled command queues and command buffers | ✅ | | | `metal4.order`, `metal4.events`, `metal4.feedback`, `metal4.pass-in-parts`, `metal4.frames-in-flight` |
@@ -208,7 +208,7 @@ The family is the first Apple GPU that has the feature. These are the features o
 | Acceleration structure build options | 🔵 | Only refitting is checked. | | |
 | BC pixel formats | ✅ | | | `compressed.bc` |
 | Indirect mesh draw arguments | ✅ | | | `meshes.between-other-passes`, `metal4.meshes` |
-| MetalFX denoised upscaling | ⚙️ | The framework's own shaders. It asks for Apple7 or later. | [#67](https://github.com/yzddmr6/TurnipMetal/issues/67) | |
+| MetalFX denoised upscaling | ⚙️ | The framework's own shaders and neural networks. | | `metalfx.denoised-scaler` |
 | Acceleration structures containing row-major matrices | ✅ | | | `ray-tracing.vertices` |
 | Direct access to on-chip ray-intersection result storage | ✅ | | | `ray-tracing.callbacks`, `ray-tracing.levels-in-a-function` |
 | Address-driven acceleration structure builds | ✅ | | | `metal4.acceleration-structures`, `metal4.refit-and-compaction` |

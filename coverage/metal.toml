@@ -87,7 +87,7 @@ apple5 = [
   { name = "Stencil feedback", status = "untested", en = "No case returns [[stencil]] from a fragment function.", zh = "没有用例从片元函数返回 [[stencil]]。" },
   { name = "Stencil resolve", status = "tested", cases = ["msaa.depth-and-stencil-resolve", "depth-stencil.resolves-apart"] },
   { name = "Nonsquare tile dispatch", status = "tested", cases = ["tile.reduction"] },
-  { name = "MetalFX frame interpolation", status = "tested", cases = ["metalfx.frame-interpolator"] },
+  { name = "MetalFX frame interpolation", status = "tested", cases = ["metalfx.frame-interpolator", "metalfx.frame-interpolator-motion", "metalfx.frame-interpolator-metal-4"] },
   { name = "MTLAttributeFormat.floatRGB9E5 and .floatRG11B10", status = "partial", cases = ["vertex.formats", "vertex.shared-exponent"], en = "floatRGB9E5 is refused as a vertex attribute.", zh = "顶点属性不支持 floatRGB9E5。" },
 ]
 
@@ -123,7 +123,7 @@ apple7 = [
   { name = "Primitive ID", status = "tested", cases = ["fragment.primitive-id-and-barycentrics"] },
   { name = "Barycentric coordinates", status = "tested", cases = ["fragment.primitive-id-and-barycentrics"] },
   { name = "Mesh shading", status = "tested", cases = ["meshes.threads-share-a-mesh", "meshes.primitives-with-data-of-their-own", "meshes.objects-launch-them-in-order", "meshes.a-thousand-of-every-size", "meshes.among-other-draws", "metal4.meshes", "meshes.between-other-passes", "meshes.more-than-there-is-memory-for", "meshes.object-threads-of-a-grid", "meshes.points-lines-and-clip-distances", "meshes.waiting-for-each-other", "meshes.what-pipelines-answer"] },
-  { name = "MetalFX temporal upscaling", status = "tested", cases = ["metalfx.temporal-scaler"] },
+  { name = "MetalFX temporal upscaling", status = "tested", cases = ["metalfx.temporal-scaler", "metalfx.temporal-scaler-metal-4"] },
   { name = "Floating-point atomics", status = "untested", en = "Checked by the compiler's tests, not on the device.", zh = "只有编译器测试，没有真机用例。" },
   { name = "Fragment visibility count accumulation", status = "tested", cases = ["fragment.visibility-results-add-up", "metal4.visibility-results-add-up"] },
   { name = "Argument tables", status = "tested", cases = ["metal4.tables-as-they-are-at-each-draw", "metal4.pictures-in-a-table", "metal4.vertices-by-address"] },
@@ -159,7 +159,7 @@ apple9 = [
   { name = "Indirect command buffer support for memory barriers (rendering)", status = "missing", en = "A barrier between draws of an indirect command buffer has no effect.", zh = "间接命令缓冲里绘制之间的屏障不起作用。" },
   { name = "Indirect mesh draw arguments", status = "tested", cases = ["meshes.between-other-passes", "metal4.meshes"] },
   { name = "Indirect command buffers containing mesh draws", status = "missing", en = "Refused when the buffer is made.", zh = "创建缓冲时报错。" },
-  { name = "MetalFX denoised upscaling", status = "system", en = "The framework's own shaders. It asks for Apple7 or later.", zh = "系统框架自带着色器，要求 Apple 7 以上。", open = 67 },
+  { name = "MetalFX denoised upscaling", status = "system", cases = ["metalfx.denoised-scaler"], en = "The framework's own shaders and neural networks.", zh = "系统框架自带着色器和神经网络。" },
   { name = "64-bit atomics", status = "partial", cases = ["compute.atomics-of-64-bits", "texture.atomics-of-64-bits"], en = "Minimum and maximum are checked. Compare-and-exchange on 64-bit textures and threadgroup memory are refused.", zh = "核对过取最小和取最大。64 位贴图的比较并交换、线程组内存里的 64 位原子操作不支持。" },
   { name = "Acceleration structures containing row-major matrices", status = "tested", cases = ["ray-tracing.vertices"] },
   { name = "Ray tracing with per-component motion interpolation", status = "missing", en = "The intersection unit has no moving primitives.", zh = "光线求交单元没有运动图元。" },

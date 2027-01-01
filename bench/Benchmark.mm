@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Where the time of Metal work goes, through the public API.
 //
-//   metal-bench [--plain] [submits | encoding | passes | layers | meshes | memory | pipelines | effects]...
+//   metal-bench [--plain] [submits | encoding | passes | frames | layers | meshes | memory | pipelines | effects]...
 //   metal-bench --compare BEFORE.txt AFTER.txt
 //
 // Without a section all run but effects, which older families do not have. A line has a name, the median, the 5th and 95th percentiles
@@ -149,6 +149,20 @@ fragment float4 blur(Varyings in [[stage_in]], texture2d<float> image [[texture(
         sum += (image.sample(smooth, in.place + step.xy * i) + image.sample(smooth, in.place - step.xy * i)) * weights[i];
     return sum;
 }
+struct Card { float4 place, color; float2 size; float radius; };
+vertex Varyings cardAt(uint id [[vertex_id]], constant Card &card [[buffer(0)]]) {
+    float2 corner = float2(id == 1 || id == 3, id >= 2);
+    return {float4((card.place.xy + corner * card.place.zw) * 2 - 1, 0.5, 1), corner};
+}
+fragment float4 rounded(Varyings in [[stage_in]], constant Card &card [[buffer(0)]]) {
+    float2 past = abs(in.place - 0.5) * card.size - card.size * 0.5 + card.radius;
+    return card.color * saturate(card.radius + 0.5 - length(max(past, float2(0))));
+}
+vertex Varyings glyphAt(uint id [[vertex_id]], uint glyph [[instance_id]]) {
+    float2 corner = float2(id == 1 || id == 3, id >= 2), cell = float2(glyph % 60, glyph / 60);
+    return {float4((cell + 1 + corner * 0.8) / float2(62, 42) * 2 - 1, 0.5, 1), (float2(glyph % 32, glyph / 60 % 32) + corner) / 32};
+}
+fragment float4 glyph(Varyings in [[stage_in]], texture2d<float> atlas [[texture(0)]]) { return atlas.sample(smooth, in.place).w; }
 fragment float4 video(Varyings in [[stage_in]], texture2d<float> luma [[texture(0)]], texture2d<float> chroma [[texture(1)]]) {
     float y = 1.1644 * (luma.sample(smooth, in.place).x - 0.0627);
     float2 c = chroma.sample(smooth, in.place).xy - 0.502;
@@ -193,6 +207,7 @@ id<MTLRenderPipelineState> renderPipeline(id<MTLFunction> vertex, id<MTLFunction
     descriptor.rasterSampleCount = target.samples;
     descriptor.colorAttachments[0].pixelFormat = target.format;
     descriptor.depthAttachmentPixelFormat = target.depth;
+    if (target.depth == MTLPixelFormatDepth32Float_Stencil8) descriptor.stencilAttachmentPixelFormat = target.depth;
     descriptor.supportIndirectCommandBuffers = target.forCommands;
     descriptor.colorAttachments[0].blendingEnabled = target.blends;
     descriptor.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
@@ -205,10 +220,11 @@ id<MTLRenderPipelineState> renderPipeline(id<MTLFunction> vertex, id<MTLFunction
 
 id<MTLBuffer> buffer(NSUInteger bytes) { return [device newBufferWithLength:bytes options:MTLResourceStorageModeShared]; }
 
-id<MTLTexture> image(NSUInteger width, NSUInteger height, MTLPixelFormat format = MTLPixelFormatBGRA8Unorm, NSUInteger samples = 1) {
+id<MTLTexture> image(NSUInteger width, NSUInteger height, MTLPixelFormat format = MTLPixelFormatBGRA8Unorm, NSUInteger samples = 1,
+                     MTLStorageMode storage = MTLStorageModePrivate) {
     MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:width height:height mipmapped:NO];
-    descriptor.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
-    descriptor.storageMode = MTLStorageModePrivate;
+    descriptor.usage = MTLTextureUsageRenderTarget | (storage == MTLStorageModeMemoryless ? 0 : MTLTextureUsageShaderRead);
+    descriptor.storageMode = storage;
     descriptor.sampleCount = samples;
     if (samples > 1) descriptor.textureType = MTLTextureType2DMultisample;
     id<MTLTexture> made = [device newTextureWithDescriptor:descriptor];
@@ -216,13 +232,13 @@ id<MTLTexture> image(NSUInteger width, NSUInteger height, MTLPixelFormat format 
     return made;
 }
 
-// A picture as an application shares it with the compositor.
-id<MTLTexture> surfaceImage(NSUInteger width, NSUInteger height) {
-    NSDictionary *properties = @{(id)kIOSurfaceWidth: @(width), (id)kIOSurfaceHeight: @(height), (id)kIOSurfaceBytesPerElement: @4,
-                                 (id)kIOSurfacePixelFormat: @(uint32_t('BGRA'))};
+// A picture as an application shares it with the compositor, in 8 bits a colour or in 16 for an extended range.
+id<MTLTexture> surfaceImage(NSUInteger width, NSUInteger height, MTLPixelFormat format = MTLPixelFormatBGRA8Unorm) {
+    const bool extended = format == MTLPixelFormatBGRA10_XR;
+    NSDictionary *properties = @{(id)kIOSurfaceWidth: @(width), (id)kIOSurfaceHeight: @(height), (id)kIOSurfaceBytesPerElement: extended ? @8 : @4,
+                                 (id)kIOSurfacePixelFormat: @(uint32_t(extended ? 'w40a' : 'BGRA'))};
     IOSurfaceRef surface = IOSurfaceCreate((__bridge CFDictionaryRef)properties);
-    MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:width height:height
-                                                                                      mipmapped:NO];
+    MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:width height:height mipmapped:NO];
     descriptor.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
     descriptor.storageMode = MTLStorageModeShared;
     id<MTLTexture> made = [device newTextureWithDescriptor:descriptor iosurface:surface plane:0];
@@ -539,6 +555,126 @@ void passes() {
                             {.target = screen, .state = blurring, .image = halfToo, .bytes = {2.f / width, 0, 0, 0}}});
     perPass("4 samples, resolved", {{.target = image(width / 2, height / 2, MTLPixelFormatBGRA8Unorm, 4), .state = smoothing, .image = picture,
                                      .load = MTLLoadActionClear, .resolve = half}});
+}
+
+// ---- frames: a window as Flutter draws it. Everything goes into 4 samples with depth and stencil, which are memoryless and new in each frame,
+// and is resolved to the surface that the compositor reads. With a frosted bar the window is drawn to a texture first, blurred, and drawn again.
+// Each pass has a command buffer of its own, and new glyphs are copied to their atlas before. Where the display shows wide colours, the surface
+// and all textures have an extended range.
+
+struct Card {
+    std::array<float, 4> place, color;
+    std::array<float, 2> size;
+    float radius, unused = 0;
+};
+
+void frames() {
+    constexpr NSUInteger width = 2586, height = 1870, glyphWidth = 27, glyphHeight = 30;
+    id<MTLTexture> atlas = image(1024, 1024, MTLPixelFormatA8Unorm), cover = image(512, 512);
+    id<MTLBuffer> bits = buffer(1 << 20);
+    for (NSUInteger i = 0; i < bits.length; i++) static_cast<uint8_t *>(bits.contents)[i] = uint8_t(i * 37 >> 3);
+    id<MTLCommandBuffer> fills = [queue commandBuffer];
+    id<MTLBlitCommandEncoder> filling = [fills blitCommandEncoder];
+    [filling copyFromBuffer:bits sourceOffset:0 sourceBytesPerRow:1024 sourceBytesPerImage:0 sourceSize:MTLSizeMake(1024, 1024, 1)
+                  toTexture:atlas destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
+    [filling copyFromBuffer:bits sourceOffset:0 sourceBytesPerRow:2048 sourceBytesPerImage:0 sourceSize:MTLSizeMake(512, 512, 1)
+                  toTexture:cover destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
+    [filling endEncoding];
+    finish(fills);
+    MTLDepthStencilDescriptor *clip = [MTLDepthStencilDescriptor new];
+    clip.depthCompareFunction = MTLCompareFunctionGreaterEqual;
+    id<MTLDepthStencilState> clipping = [device newDepthStencilStateWithDescriptor:clip];
+
+    for (const auto &[bitsName, format] : {std::pair("8 bits", MTLPixelFormatBGRA8Unorm), std::pair("extended range", MTLPixelFormatBGRA10_XR)}) {
+        const Target window = {.format = format, .depth = MTLPixelFormatDepth32Float_Stencil8, .samples = 4, .blends = true};
+        id<MTLRenderPipelineState> cards = renderPipeline(function(@"cardAt"), function(@"rounded"), window);
+        id<MTLRenderPipelineState> pictures = renderPipeline(function(@"cardAt"), function(@"textured"), window);
+        id<MTLRenderPipelineState> text = renderPipeline(function(@"glyphAt"), function(@"glyph"), window);
+        id<MTLRenderPipelineState> blurring = renderPipeline(function(@"sheet"), function(@"blur"), {.format = format});
+
+        // The cards and the text, or what BEHIND has of them and a bar of BLURRED.
+        const auto draw = [&](id<MTLTexture> target, id<MTLTexture> behind, id<MTLTexture> blurred) {
+            MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+            pass.colorAttachments[0].texture = image(width, height, format, 4, MTLStorageModeMemoryless);
+            pass.colorAttachments[0].resolveTexture = target;
+            pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+            pass.colorAttachments[0].storeAction = MTLStoreActionMultisampleResolve;
+            id<MTLTexture> depth = image(width, height, MTLPixelFormatDepth32Float_Stencil8, 4, MTLStorageModeMemoryless);
+            pass.depthAttachment.texture = pass.stencilAttachment.texture = depth;
+            pass.depthAttachment.clearDepth = 0;
+            pass.depthAttachment.loadAction = pass.stencilAttachment.loadAction = MTLLoadActionClear;
+            pass.depthAttachment.storeAction = pass.stencilAttachment.storeAction = MTLStoreActionDontCare;
+            id<MTLCommandBuffer> commands = [queue commandBuffer];
+            id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
+            [encoder setDepthStencilState:clipping];
+            const auto card = [&](std::array<float, 4> place, std::array<float, 4> color, id<MTLTexture> shown) {
+                const Card given = {place, color, {place[2] * width, place[3] * height}, 24};
+                const std::array<float, 4> whole = {1, 1, 1, 1};
+                [encoder setRenderPipelineState:shown ? pictures : cards];
+                if (shown) [encoder setFragmentTexture:shown atIndex:0];
+                [encoder setVertexBytes:&given length:sizeof given atIndex:0];
+                if (shown) [encoder setFragmentBytes:&whole length:sizeof whole atIndex:0];
+                else [encoder setFragmentBytes:&given length:sizeof given atIndex:0];
+                [encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+            };
+            if (behind) {
+                card({0, 0, 1, 1}, {}, behind);
+                card({0, 0.85f, 1, 0.15f}, {}, blurred);
+            } else {
+                card({0, 0, 1, 1}, {0.95f, 0.95f, 0.97f, 1}, nil);
+                for (int i = 0; i < 24; i++) {
+                    const float x = float(i % 3) / 3 + 0.01f, y = float(i / 3) / 8 + 0.01f;
+                    card({x, y, 0.31f, 0.105f}, {0.1f, 0.2f, 0.3f, 0.3f}, nil);
+                    card({x + 0.01f, y + 0.01f, 0.06f, 0.085f}, {}, cover);
+                }
+                [encoder setRenderPipelineState:text];
+                [encoder setFragmentTexture:atlas atIndex:0];
+                [encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:60 * 40];
+            }
+            [encoder endEncoding];
+            [commands commit];
+            return commands;
+        };
+        const auto time = [&](const std::string &name, id<MTLTexture> target, bool frosted) {
+            id<MTLTexture> behind = frosted ? image(width, height, format) : nil;
+            id<MTLTexture> small[] = {frosted ? image(width / 4, height / 4, format) : nil, frosted ? image(width / 4, height / 4, format) : nil};
+            Samples took;
+            for (int i = 0; i < 35; i++) {
+                @autoreleasepool {
+                    NSMutableArray<id<MTLCommandBuffer>> *work = [NSMutableArray arrayWithObject:[queue commandBuffer]];
+                    id<MTLBlitCommandEncoder> uploads = [work[0] blitCommandEncoder];
+                    for (NSUInteger glyph = 0; glyph < 30; glyph++)
+                        [uploads copyFromBuffer:bits sourceOffset:glyph * 1024 sourceBytesPerRow:glyphWidth sourceBytesPerImage:0
+                                     sourceSize:MTLSizeMake(glyphWidth, glyphHeight, 1) toTexture:atlas destinationSlice:0 destinationLevel:0
+                              destinationOrigin:MTLOriginMake(glyph * 32, NSUInteger(i % 32) * 32, 0)];
+                    [uploads endEncoding];
+                    [work[0] commit];
+                    [work addObject:draw(frosted ? behind : target, nil, nil)];
+                    if (frosted) {
+                        id<MTLCommandBuffer> blurs = [queue commandBuffer];
+                        encode(blurs, {.target = small[0], .state = blurring, .image = behind, .load = MTLLoadActionClear, .bytes = {4.f / width, 0, 0, 0}});
+                        encode(blurs, {.target = small[1], .state = blurring, .image = small[0], .load = MTLLoadActionClear, .bytes = {0, 4.f / height, 0, 0}});
+                        [blurs commit];
+                        [work addObject:blurs];
+                        [work addObject:draw(target, behind, small[1])];
+                    }
+                    [work.lastObject waitUntilCompleted];
+                    double seconds = 0;
+                    for (id<MTLCommandBuffer> commands in work) {
+                        if (commands.status != MTLCommandBufferStatusCompleted) quit(@"a command buffer failed", commands.error);
+                        seconds += commands.GPUEndTime - commands.GPUStartTime;
+                    }
+                    if (i >= 10) took.add(seconds);
+                }
+            }
+            took.print(name + ", " + bitsName, 1e3, "ms");
+        };
+        id<MTLTexture> surface = surfaceImage(width, height, format), alone = image(width, height, format);
+        perPass(std::string("clear and store, surface of a window, ") + bitsName, {{.target = surface, .load = MTLLoadActionClear}});
+        time("a window to a texture", alone, false);
+        time("a window to its surface", surface, false);
+        time("a window with a frosted bar to its surface", surface, true);
+    }
 }
 
 // ---- layers: 16 blurred sheets over the whole panel, each nearer than the last, of which the GPU shades one if it knows the depths of those
@@ -1006,13 +1142,14 @@ int main(int argc, char **argv) {
             pipelines(uint32_t(strtoul(seed, nullptr, 10)), "another process");
             return 0;
         }
-        if (sections.empty()) sections = {"submits", "encoding", "passes", "layers", "meshes", "memory", "pipelines"};
+        if (sections.empty()) sections = {"submits", "encoding", "passes", "frames", "layers", "meshes", "memory", "pipelines"};
         if (!plain) printf("device %s\n%-58s %10s      %10s %10s\n", device.name.UTF8String, "", "median", "5%", "95%");
         for (const std::string &section : sections) {
             clockCheck();
             if (section == "submits") submits();
             else if (section == "encoding") encoding();
             else if (section == "passes") passes();
+            else if (section == "frames") frames();
             else if (section == "layers") layers();
             else if (section == "meshes") meshes();
             else if (section == "memory") memory();

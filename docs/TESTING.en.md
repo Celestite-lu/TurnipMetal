@@ -40,7 +40,7 @@ A test whose needs are not there is skipped and says what it lacks. `compiler` n
 Three programs use the device's driver through the public Metal API. `tools/build --programs` makes them in `build/programs`:
 
 - `metal-conformance`, from `tests/conformance`, works out by itself what each case has to give and runs each in a process of its own. It prints `PASS` or `FAIL` with the reason, and exits with 1 when any failed. `--list` names the cases. The group `fault`, which hangs the GPU on purpose, runs only when it is named;
-- `metal-bench`, from `bench`, times submissions, encoding, render passes, meshes, memory and pipelines, and with `effects` what MetalFX takes of a frame;
+- `metal-bench`, from `bench`, times submissions, encoding, render passes, whole windows, meshes, memory and pipelines, and with `effects` what MetalFX takes of a frame;
 - `metal-rays`, from `bench/Rays.mm`, times acceleration structures and a ray traced picture, and can write the picture to a file.
 
 The two that measure print the median and the 5th and 95th percentiles.

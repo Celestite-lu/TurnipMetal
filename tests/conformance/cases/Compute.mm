@@ -860,7 +860,7 @@ CASE("compute.quad-permute-and-reduce") {
 kernel void run(device const uint *in [[buffer(0)]], device uint *out [[buffer(1)]],
                 uint tid [[thread_position_in_grid]], ushort qid [[thread_index_in_quadgroup]]) {
     uint v = in[tid];
-    uint o = tid * 16u;
+    uint o = tid * 18u;
     out[o + 0] = quad_broadcast(v, 2);
     out[o + 1] = quad_shuffle(v, uint(qid ^ 1));
     out[o + 2] = quad_shuffle_xor(v, 3);
@@ -877,19 +877,21 @@ kernel void run(device const uint *in [[buffer(0)]], device uint *out [[buffer(1
     out[o + 13] = quad_xor(v);
     out[o + 14] = quad_prefix_exclusive_sum(v);
     out[o + 15] = quad_prefix_inclusive_sum(v);
+    out[o + 16] = quad_shuffle_and_fill_up(v, v + 100, 1);
+    out[o + 17] = quad_shuffle_and_fill_down(v, v + 100, 1);
 }
 )metal");
     const uint32_t n = 64;
     std::vector<uint32_t> values(n);
     for (uint32_t i = 0; i < n; i++) values[i] = (i % 7) + 1;
-    id<MTLBuffer> in = buffer(values), out = buffer(n * 16 * 4);
+    id<MTLBuffer> in = buffer(values), out = buffer(n * 18 * 4);
     dispatch(state, MTLSizeMake(n, 1, 1), ^(id<MTLComputeCommandEncoder> enc) {
         [enc setBuffer:in offset:0 atIndex:0];
         [enc setBuffer:out offset:0 atIndex:1];
     });
     const uint32_t *got = contents<uint32_t>(out);
     for (uint32_t t = 0; t < n; t++) {
-        const uint32_t base = t & ~3u, lane = t & 3u, o = t * 16u;
+        const uint32_t base = t & ~3u, lane = t & 3u, o = t * 18u;
         const uint32_t q[4] = {values[base], values[base + 1], values[base + 2], values[base + 3]};
         const uint32_t sum = q[0] + q[1] + q[2] + q[3];
         const uint32_t prod = q[0] * q[1] * q[2] * q[3];
@@ -916,6 +918,9 @@ kernel void run(device const uint *in [[buffer(0)]], device uint *out [[buffer(1
         require(got[o + 13] == xr, @"t=%u quad_xor got %u want %u", t, got[o + 13], xr);
         require(got[o + 14] == ex, @"t=%u quad_prefix_exclusive_sum got %u want %u", t, got[o + 14], ex);
         require(got[o + 15] == ex + q[lane], @"t=%u quad_prefix_inclusive_sum got %u want %u", t, got[o + 15], ex + q[lane]);
+        const uint32_t up = lane ? q[lane - 1] : q[3] + 100, down = lane < 3 ? q[lane + 1] : q[0] + 100;
+        require(got[o + 16] == up, @"t=%u quad_shuffle_and_fill_up got %u want %u", t, got[o + 16], up);
+        require(got[o + 17] == down, @"t=%u quad_shuffle_and_fill_down got %u want %u", t, got[o + 17], down);
     }
 }
 
@@ -949,7 +954,7 @@ kernel void run(constant metal::uniform<uint> &k [[buffer(0)]], constant metal::
 }
 
 CASE("compute.bfloat-values") {
-    // Scalar and vector bfloat arithmetic and round-trip conversions on the GPU.
+    // Scalar and vector bfloat arithmetic and conversions. bfloat has 8 bits of precision, which every value here fits.
     id<MTLComputePipelineState> state = kernel(@R"metal(
 kernel void run(device const float4 *in [[buffer(0)]], device float4 *out [[buffer(1)]],
                 uint tid [[thread_position_in_grid]]) {
@@ -971,7 +976,7 @@ kernel void run(device const float4 *in [[buffer(0)]], device float4 *out [[buff
     for (uint32_t i = 0; i < n; i++) {
         const Color want = {in[i][0] * 2.0f + 1.0f, in[i][1] * 2.0f - 0.5f, in[i][2] * 2.0f + 0.25f, 6.0f};
         for (int c = 0; c < 4; c++)
-            require(fabsf(got[i][c] - want[c]) < 0.25f, @"row %u.%d got %g want %g", i, c, got[i][c], want[c]);
+            require(got[i][c] == want[c], @"row %u.%d got %g want %g", i, c, got[i][c], want[c]);
     }
 }
 
@@ -1043,7 +1048,6 @@ CASE("compute.texture-and-cube-atomics") {
     dca.arrayLength = 2;
     id<MTLTexture> t2 = texture(d2), tc = texture(dc), tca = texture(dca);
     std::vector<uint32_t> zeros(16, 0), big(16, 100);
-    fill(t2, zeros.data(), 4);
     for (NSUInteger f = 0; f < 6; f++) fill(tc, zeros.data(), 4, 0, f);
     for (NSUInteger f = 0; f < 12; f++) fill(tca, zeros.data(), 4, 0, f);
     fill(t2, big.data(), 4);
@@ -1055,10 +1059,12 @@ kernel void run(texture2d<uint, access::read_write> t2 [[texture(0)]],
     uint2 p = uint2(0, 0);
     t2.atomic_fetch_add(p, 1u);
     t2.atomic_fetch_min(uint2(1, 0), tid + 5u);
-    t2.atomic_fetch_max(uint2(2, 0), tid + 1u);
+    t2.atomic_fetch_max(uint2(2, 0), tid + 90u);
     t2.atomic_fetch_or(uint2(3, 0), 1u << (tid & 15u));
-    t2.atomic_fetch_xor(uint2(0, 1), 1u);
+    t2.atomic_fetch_xor(uint2(0, 1), 1u << tid);
     t2.atomic_fetch_sub(uint2(1, 1), 1u);
+    t2.atomic_fetch_and(uint2(2, 1), ~(1u << (tid & 3u)));
+    t2.atomic_exchange(uint2(3, 1), tid + 1000u);
     tc.atomic_fetch_add(p, tid % 6u, 1u);
     tca.atomic_fetch_add(p, tid % 6u, (tid / 6u) % 2u, 1u);
 }
@@ -1071,10 +1077,12 @@ kernel void run(texture2d<uint, access::read_write> t2 [[texture(0)]],
     const auto g2 = read<uint32_t>(t2);
     require(g2[0] == 124, @"t2 add got %u want 124", g2[0]);
     require(g2[1] == 5, @"t2 min got %u want 5", g2[1]);
-    require(g2[2] == 100, @"t2 max got %u want 100", g2[2]);
+    require(g2[2] == 113, @"t2 max got %u want 113", g2[2]);
     require(g2[3] == (100u | 0xffffu), @"t2 or got %x", g2[3]);
-    require(g2[4] == 100, @"t2 xor got %u want 100", g2[4]);
+    require(g2[4] == (100u ^ 0xffffffu), @"t2 xor got %x", g2[4]);
     require(g2[5] == 76, @"t2 sub got %u want 76", g2[5]);
+    require(g2[6] == (100u & ~15u), @"t2 and got %u want 96", g2[6]);
+    require(g2[7] - 1000 < 24, @"t2 exchange got %u, which no thread wrote", g2[7]);
     for (NSUInteger f = 0; f < 6; f++) {
         const auto gc = read<uint32_t>(tc, 0, f);
         require(gc[0] == 4, @"tc face %lu got %u want 4", f, gc[0]);

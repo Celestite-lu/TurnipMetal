@@ -3,6 +3,19 @@
 
 [中文](CHANGELOG.md)
 
+## 1.3.0
+
+2027-01-02
+
+Reports the capabilities of the GPU families Apple 4 to Apple 6, and more of the system uses the code written for Apple's GPUs.
+
+- **Capabilities**: Apple4, Apple5 and Apple6 are reported. Programs that use Metal 4 get a residency set from their layer, MetalFX upscales in a tile function, and Metal Performance Shaders and Core Image choose newer shaders. What is not there yet returns an error that says so; see the [table of Metal features](docs/COVERAGE.en.md).
+- **Textures**: the system writes the levels of its variable blur from a compute shader, a block at a time, and each arrives; a write to a texture that is only read is dropped. Copies match levels by width, height and depth, and the CPU can read and write textures with rows of any stride, by @cyq1017. The small levels of a sparse texture that share a row of tiles can be updated through any of them and through any view, in part by @ydog0654.
+- **Indirect command buffers** in which shaders may choose pipelines no longer have every command read back when they are executed, in part by @scmmm.
+- **Compiler**: `simd_shuffle` from a constant lane is one instruction in place of a loop, by @chentairan. A dynamic library and a program may have internal functions of the same name, resource pointers may meet after a branch, a part of a resource array can be copied, reads past the end of a cube are zero, and a ray query that missed no longer reads an instance, by @cyq1017. The descriptor of a level that a function works out is no longer read ahead of the write, which ends the GPU page faults of the system's blur (#89).
+- **Tile functions**: colors drawn behind a tile function no longer follow the encoder's attachment map, by @wuyi-levard; memory of the tile alone is asked for again after it could not be had, in part by @stmtc233.
+- **Queues and samplers**: a closed queue goes as soon as its jobs are done, and object and mesh functions have linked functions of their own, by @cyq1017.
+
 ## 1.2.0
 
 2026-12-31

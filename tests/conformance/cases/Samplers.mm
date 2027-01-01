@@ -356,7 +356,8 @@ CASE("sampler.written-in-the-shader") {
 }
 
 CASE("sampler.anisotropy") {
-    // Alternating vertical stripes compressed steeply across u: anisotropic filtering keeps more horizontal detail than isotropic mip sampling.
+    // Vertical stripes in level 0 alone, read with a footprint 8 texels long in v and one wide in u. One sample takes level 3, which is grey;
+    // 8 along the footprint take level 0 and keep the stripes.
     const NSUInteger w = 64, h = 64;
     MTLTextureDescriptor *desc = textureDescriptor(MTLPixelFormatRGBA8Unorm, w, h, MTLTextureUsageShaderRead);
     desc.mipmapLevelCount = 4;
@@ -390,7 +391,6 @@ CASE("sampler.anisotropy") {
 kernel void run(texture2d<float> image [[texture(0)]], sampler s [[sampler(0)]],
                 device float4 *out [[buffer(0)]], uint at [[thread_position_in_grid]]) {
     float2 uv = float2((float(at) + 0.25f) / 64.0f, 0.5f);
-    // Steep derivative along v (triggers mip level >= 1) and fine derivative along u (keeps level 0 stripes when anisotropic).
     out[at] = image.sample(s, uv, gradient2d(float2(1.0f / 64.0f, 0.0f), float2(0.0f, 8.0f / 64.0f)));
 }
 )metal");

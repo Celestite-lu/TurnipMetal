@@ -547,19 +547,31 @@ fragment Out f(float4 pos [[position]]) {
 }
 
 CASE("depth-stencil.nonprivate") {
-    // Shared (non-private) Depth32Float and Stencil8 textures written by a render pass and read back.
+    // Shared depth and stencil textures: a pass writes what the CPU and the GPU read, and the CPU writes what the GPU reads.
     const NSUInteger side = 16;
-    MTLTextureDescriptor *dd = textureDescriptor(MTLPixelFormatDepth32Float, side, side,
-                                                 MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
-    dd.storageMode = MTLStorageModeShared;
-    MTLTextureDescriptor *sd = textureDescriptor(MTLPixelFormatStencil8, side, side,
-                                                 MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
-    sd.storageMode = MTLStorageModeShared;
-    id<MTLTexture> depth = texture(dd), stencil = texture(sd);
+    auto shared = [&](MTLPixelFormat format) {
+        MTLTextureDescriptor *descriptor = textureDescriptor(format, side, side, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
+        descriptor.storageMode = MTLStorageModeShared;
+        return texture(descriptor);
+    };
+    id<MTLTexture> depth = shared(MTLPixelFormatDepth32Float), stencil = shared(MTLPixelFormatStencil8);
+    const MTLRegion all = MTLRegionMake2D(0, 0, side, side);
     clear(depth, stencil, 0.375, 42);
-    const std::vector<double> dvals = depthsOf(depth), svals = stencilsOf(stencil);
+    std::vector<float> depths(side * side);
+    std::vector<uint8_t> stencils(side * side);
+    [depth getBytes:depths.data() bytesPerRow:side * 4 fromRegion:all mipmapLevel:0];
+    [stencil getBytes:stencils.data() bytesPerRow:side fromRegion:all mipmapLevel:0];
+    std::vector<double> gpuDepths = depthsOf(depth), gpuStencils = stencilsOf(stencil);
     for (size_t i = 0; i < side * side; i++) {
-        require(fabs(dvals[i] - 0.375) < 1e-5, @"shared depth[%zu] got %g, want 0.375", i, dvals[i]);
-        require(svals[i] == 42, @"shared stencil[%zu] got %g, want 42", i, svals[i]);
+        require(depths[i] == 0.375f && gpuDepths[i] == 0.375, @"depth %zu of the pass is %g to the CPU and %g to the GPU", i, depths[i], gpuDepths[i]);
+        require(stencils[i] == 42 && gpuStencils[i] == 42, @"stencil %zu of the pass is %u to the CPU and %g to the GPU", i, stencils[i], gpuStencils[i]);
+    }
+    for (size_t i = 0; i < side * side; i++) depths[i] = float(i) / 256, stencils[i] = uint8_t(i);
+    [depth replaceRegion:all mipmapLevel:0 withBytes:depths.data() bytesPerRow:side * 4];
+    [stencil replaceRegion:all mipmapLevel:0 withBytes:stencils.data() bytesPerRow:side];
+    gpuDepths = depthsOf(depth), gpuStencils = stencilsOf(stencil);
+    for (size_t i = 0; i < side * side; i++) {
+        require(gpuDepths[i] == double(depths[i]), @"depth %zu of the CPU is %g to the GPU, not %g", i, gpuDepths[i], depths[i]);
+        require(gpuStencils[i] == stencils[i], @"stencil %zu of the CPU is %g to the GPU, not %u", i, gpuStencils[i], stencils[i]);
     }
 }

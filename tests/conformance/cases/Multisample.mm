@@ -504,7 +504,9 @@ CASE("msaa.blit-copy") {
                destinationOrigin:MTLOriginMake(0, 0, 0)];
         });
         const std::vector<Color> a = samplesOf(src), b = samplesOf(dst);
-        require(a.size() == b.size(), @"%lux: sample count mismatch %zu vs %zu", samples, a.size(), b.size());
+        bool edge = false;                                                     // a pixel whose samples differ
+        for (size_t i = 1; i < a.size(); i++) edge |= i % samples && !(a[i] == a[i - 1]);
+        require(edge, @"%lux: every pixel of the source has one color", samples);
         for (size_t i = 0; i < a.size(); i++)
             require(near(a[i], b[i], 0.0f), @"%lux sample %zu: copied %@, expected %@", samples, i, text(b[i]), text(a[i]));
     }

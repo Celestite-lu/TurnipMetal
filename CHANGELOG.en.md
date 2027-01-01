@@ -7,19 +7,30 @@
 
 2027-01-02
 
-Reports the GPU families Apple 4 to Apple 7 and Metal 3. MetalFX upscales over time, and more of the system uses the code written for Apple's GPUs.
+Supports the Apple 4 to Apple 7, Metal 3 and Mac Catalyst feature sets, adds temporal upscaling to MetalFX, and fixes problems in the compiler, textures and command queues. Large shaders compile in about 70% less time, and Flutter applications take 45% less GPU time per frame. On the Adreno 830, 407 of 408 conformance tests pass; the other occasionally misses a presentation handler added after the commit, as in 1.2.0.
 
-- **Capabilities**: Apple4 to Apple7, Metal3 and MacCatalyst1 and 2 are reported, in part by @wuyi-levard. Programs that use Metal 4 get a residency set from their layer, Metal Performance Shaders and Core Image choose newer shaders, llama.cpp multiplies matrices on the GPU, and the MoltenVK in Mac Catalyst applications makes its pipelines. What is not there yet returns an error that says so; see the [table of Metal features](docs/COVERAGE.en.md).
-- **MetalFX** has its temporal upscaling, in part by @wuyi-levard: 5.6 ms a frame from 1696x1200 to 3392x2400. Its frame interpolation is not for use yet: it shows the later frame and takes 260 ms, so leave it off in games for now.
-- **Textures**: the system writes the levels of its variable blur from a compute shader, a block at a time, and each arrives; a write to a texture that is only read is dropped. Copies match levels by width, height and depth, and the CPU can read and write textures with rows of any stride, by @cyq1017. The small levels of a sparse texture that share a row of tiles can be updated through any of them and through any view, in part by @ydog0654.
-- **Pictures**: a pass that replaces all of a surface with an extended range no longer converts what was in it before. Programs written with Flutter draw each frame so where they show wide colors: 2.9 ms of the GPU in place of 5.3.
-- **Indirect command buffers** in which shaders may choose pipelines no longer have every command read back when they are executed, in part by @scmmm.
-- **Tile functions** may be fragment functions, and an imageblock with a layout of its own may share the memory of the color attachments, by @wuyi-levard. Colors drawn behind a tile function no longer follow the encoder's attachment map, by @wuyi-levard too; memory of the tile alone is asked for again after it could not be had, in part by @stmtc233.
-- **Shared events** are the system's own, so IOSurface can wait for them, and a Metal 4 program no longer leaves an error in the system's log with every frame, by @wuyi-levard.
-- **Atomic operations** keep the memory order that a shader asks for.
-- **Compiler**: `simd_shuffle` from a constant lane is one instruction in place of a loop, by @chentairan. `madsat` takes integers of 64 bits, a dynamic library and a program may have internal functions of the same name, resource pointers may meet after a branch, a part of a resource array can be copied, reads past the end of a cube are zero, and a ray query that missed no longer reads an instance, by @cyq1017. The descriptor of a level that a function works out is no longer read ahead of the write, which ends the GPU page faults of the system's blur (#89).
-- **Compile time**: shaders with a large `switch` in a loop compile faster and in less memory, to the same code. One with 800 cases went from 11.3 to 3.4 seconds on a computer, and from 2.1 GB to 210 MB.
-- **Queues and samplers**: a closed queue goes as soon as its jobs are done, and object and mesh functions have linked functions of their own, by @cyq1017.
+### Features
+
+- **Metal feature sets**: supports Apple 4 to Apple 7, Metal 3 and Mac Catalyst 1 and 2, of which Apple 7, Metal 3 and Mac Catalyst are by @wuyi-levard (#54, #55, #91). Metal Performance Shaders and Core Image can use their shaders for Apple GPUs, llama.cpp multiplies matrices on the GPU, Metal 4 programs get a residency set from their layer, and MoltenVK in Mac Catalyst applications creates its pipelines. Features that are not supported yet return an error with the reason; see the [table of Metal features](docs/COVERAGE.en.md).
+- **MetalFX**: supports temporal upscaling, in part by @wuyi-levard. Its neural network runs on the GPU and takes about 16 ms a frame for an output of 1696x1200. Frame interpolation is not available yet; please leave it off in games.
+- **Tile shading**: supports fragment functions as tile functions, and imageblocks that share memory with the color attachments, by @wuyi-levard (#69, #72); fixes draws after a tile function that followed the attachment map, by @wuyi-levard (#90); fixes tile memory that did not recover from a failed allocation, in part by @stmtc233 (#85, #87).
+- **Shared events**: uses the system's shared events, which IOSurface can wait for, and removes an error that Metal 4 programs wrote to the system log with every frame, by @wuyi-levard (#65).
+- **Shading language**: supports `madsat` for 64-bit integers, internal functions of the same name in a dynamic library and a program, resource pointers that meet after a branch, and copies of resource arrays, by @cyq1017 (#75, #76, #77, #95); atomic operations keep the memory order that a shader asks for.
+
+### Performance
+
+- **Wide-color pictures**: skips a format conversion that is not needed when a whole surface is redrawn. Flutter applications take 2.9 ms of GPU time per frame instead of 5.3 ms.
+- **Shader compilation**: improves shaders with a large `switch`. One with 800 branches, tested on a computer, compiles in 3.4 seconds instead of 11.3 and uses 210 MB of memory instead of 2.1 GB.
+- **SIMD shuffle**: `simd_shuffle` from a constant lane is one instruction instead of a loop, by @chentairan (#83).
+- **Indirect command buffers**: no longer read back the pipeline state of every command when executed, in part by @scmmm (#84).
+
+### Fixes
+
+- **Texture writes**: fixes levels of the system's variable blur that were not written, and writes to textures that are only read; fixes GPU page faults caused by blur effects (#89).
+- **Texture copies**: fixes how levels are matched and reads and writes with any row stride, by @cyq1017 (#78, #79); fixes mapping updates of the small levels of sparse textures, in part by @ydog0654 (#92).
+- **Out of bounds and misses**: reads past the end of a cube texture return zero, and a ray query that missed no longer reads an instance, by @cyq1017 (#73, #74).
+- **Queues and samplers**: a closed command queue is released in time, object and mesh functions use linked functions of their own, and samplers are no longer created twice, by @cyq1017 (#80, #81, #82).
+- **Conformance tests**: adds cases for samplers, multisampling, quad groups, bfloat and texture atomics, in part by @cyq1017 (#96, #97).
 
 ## 1.2.0
 

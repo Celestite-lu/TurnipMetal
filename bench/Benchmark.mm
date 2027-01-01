@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Where the time of Metal work goes, through the public API.
 //
-//   metal-bench [--plain] [submits | encoding | passes | layers | meshes | memory | pipelines]...
+//   metal-bench [--plain] [submits | encoding | passes | layers | meshes | memory | pipelines | effects]...
 //   metal-bench --compare BEFORE.txt AFTER.txt
 //
-// Without a section all of them run. A line has a name, the median, the 5th and 95th percentiles and the number of samples; with
-// --plain the name, the median and the unit, a tab between them. Hold the GPU's clock still for numbers that are compared: the
-// line "clock" times one fixed piece of arithmetic before and after each section, and moves when the clock does.
+// Without a section all run but effects, which older families do not have. A line has a name, the median, the 5th and 95th percentiles
+// and the number of samples; with --plain the name, the median and the unit, a tab between them. Hold the GPU's clock still for numbers
+// that are compared: the line "clock" times one fixed piece of arithmetic before and after each section, and moves when the clock does.
 //
 // --compare reads what --plain printed in seven runs of each of two drivers, a blank line after each run, and prints the lines that
 // differ. It exits with 1 when one got worse.
@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <fstream>
 #include <array>
+#include <dlfcn.h>
 #include <spawn.h>
 #include <string>
 #include <sys/resource.h>
@@ -28,6 +29,14 @@
 #include <vector>
 
 extern char **environ;
+
+@protocol Effects
++ (BOOL)supportsDevice:(id<MTLDevice>)device;
+- (id)newSpatialScalerWithDevice:(id<MTLDevice>)device;
+- (id)newTemporalScalerWithDevice:(id<MTLDevice>)device;
+- (id)newFrameInterpolatorWithDevice:(id<MTLDevice>)device;
+- (void)encodeToCommandBuffer:(id<MTLCommandBuffer>)commands;
+@end
 
 namespace {
 
@@ -915,6 +924,67 @@ int compare(const char *before, const char *after) {
     return result.worse != 0;
 }
 
+// ---- effects: what MetalFX adds to a frame of 3392x2400 whose scene is drawn at 1696x1200
+
+id<MTLTexture> noise(NSUInteger width, NSUInteger height, MTLPixelFormat format, NSUInteger bytesPerPixel) {
+    id<MTLBuffer> words = buffer(width * height * bytesPerPixel);
+    // Halves from 0.5 to 1, two of which are a float a little above 0.
+    for (size_t i = 0; i < words.length / 2; i++) static_cast<uint16_t *>(words.contents)[i] = uint16_t(0x3800 | (i * 40503 >> 6 & 0x3ff));
+    id<MTLTexture> made = image(width, height, format);
+    id<MTLCommandBuffer> commands = [queue commandBuffer];
+    id<MTLBlitCommandEncoder> encoder = [commands blitCommandEncoder];
+    [encoder copyFromBuffer:words sourceOffset:0 sourceBytesPerRow:width * bytesPerPixel sourceBytesPerImage:0 sourceSize:MTLSizeMake(width, height, 1)
+                  toTexture:made destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
+    [encoder endEncoding];
+    finish(commands);
+    return made;
+}
+
+void effects() {
+    constexpr NSUInteger width = 3392, height = 2400, part = 2;
+    if (!dlopen("/System/Library/Frameworks/MetalFX.framework/MetalFX", RTLD_LAZY)) quit(@"no MetalFX");
+    const struct {
+        const char *name;
+        NSString *descriptor;
+        bool scene;                                        // takes depth and motion too
+    } kinds[] = {{"MetalFX, spatial", @"MTLFXSpatialScalerDescriptor", false}, {"MetalFX, temporal", @"MTLFXTemporalScalerDescriptor", true},
+                 {"MetalFX, a frame between", @"MTLFXFrameInterpolatorDescriptor", true}};
+    for (const auto &kind : kinds) @autoreleasepool {
+        Class<Effects> type = NSClassFromString(kind.descriptor);
+        if (![type supportsDevice:device]) continue;
+        id descriptor = [(Class)type new];
+        [descriptor setValuesForKeysWithDictionary:@{
+            @"colorTextureFormat": @(MTLPixelFormatRGBA16Float), @"outputTextureFormat": @(MTLPixelFormatRGBA16Float),
+            @"inputWidth": @(width / part), @"inputHeight": @(height / part), @"outputWidth": @(width), @"outputHeight": @(height)}];
+        if (kind.scene) [descriptor setValuesForKeysWithDictionary:@{@"depthTextureFormat": @(MTLPixelFormatDepth32Float), @"motionTextureFormat": @(MTLPixelFormatRG16Float)}];
+        const bool between = kind.name == kinds[2].name;
+        id effect = between ? [descriptor newFrameInterpolatorWithDevice:device]
+                            : kind.scene ? [descriptor newTemporalScalerWithDevice:device] : [descriptor newSpatialScalerWithDevice:device];
+        if (!effect) quit(kind.descriptor);
+        const NSUInteger size = between ? 1 : part;
+        MTLTextureDescriptor *output = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:width height:height mipmapped:NO];
+        output.usage = MTLTextureUsageShaderRead | [[effect valueForKey:@"outputTextureUsage"] unsignedIntegerValue];
+        output.storageMode = MTLStorageModePrivate;
+        [effect setValue:noise(width / size, height / size, MTLPixelFormatRGBA16Float, 8) forKey:@"colorTexture"];
+        [effect setValue:[device newTextureWithDescriptor:output] forKey:@"outputTexture"];
+        if (kind.scene) {
+            [effect setValue:noise(width / part, height / part, MTLPixelFormatDepth32Float, 4) forKey:@"depthTexture"];
+            [effect setValue:noise(width / part, height / part, MTLPixelFormatRG16Float, 4) forKey:@"motionTexture"];
+        }
+        if (between) [effect setValuesForKeysWithDictionary:@{
+            @"prevColorTexture": noise(width, height, MTLPixelFormatRGBA16Float, 8), @"deltaTime": @(1.0f / 60), @"nearPlane": @0.1f, @"farPlane": @100.0f,
+            @"fieldOfView": @60.0f, @"aspectRatio": @(float(width) / height)}];
+        Samples gpu;
+        for (int i = 0; i < 70; i++) @autoreleasepool {
+            id<MTLCommandBuffer> commands = [queue commandBuffer];
+            [(id<Effects>)effect encodeToCommandBuffer:commands];
+            finish(commands);
+            if (i >= 10) gpu.add(gpuTime(commands));
+        }
+        gpu.print(kind.name, 1e3, "ms");
+    }
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -946,6 +1016,7 @@ int main(int argc, char **argv) {
             else if (section == "layers") layers();
             else if (section == "meshes") meshes();
             else if (section == "memory") memory();
+            else if (section == "effects") effects();
             else if (section == "pipelines") pipelinesHereAndElsewhere(NSBundle.mainBundle.executablePath.UTF8String);
             else quit([NSString stringWithFormat:@"there is no section %s", section.c_str()]);
         }

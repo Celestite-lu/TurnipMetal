@@ -40,7 +40,7 @@ sudo apt install build-essential clang llvm-21-dev libdrm-dev meson ninja-build 
 有三个程序通过公开的 Metal API 使用设备上的驱动，由 `tools/build --programs` 编译到 `build/programs`：
 
 - `metal-conformance`（源码在 `tests/conformance`）：每个用例自己算出应有的结果，并在单独的进程里运行。它输出 `PASS`，或 `FAIL` 加原因；有失败时退出码为 1。`--list` 列出用例。`fault` 组会故意让 GPU 挂死，点名才运行；
-- `metal-bench`（源码在 `bench`）：测量提交、编码、渲染通道、网格、内存和管线的耗时；
+- `metal-bench`（源码在 `bench`）：测量提交、编码、渲染通道、网格、内存和管线的耗时，加 `effects` 时测 MetalFX 每帧占用的时间；
 - `metal-rays`（源码是 `bench/Rays.mm`）：测量加速结构和一幅光线追踪画面的耗时，并可把画面写成文件。
 
 后两个给出中位数、第 5 和第 95 百分位。

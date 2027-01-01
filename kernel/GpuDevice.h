@@ -19,10 +19,11 @@ struct GpuServices {
     IOMemoryMap *(*map)(IOMemoryDescriptor *,void *task,bool cached,uint64_t *address);
     void (*unmap)(IOMemoryMap *);
     void (*page_done)(void *page_owner);               /* nothing writes a connection's shared page any more */
-    /* An IOSurfaceSharedEvent the task may look up by port (retained, with its current value), and its value, signal, one-shot wait and
-     * release. Never called under pages_, lock_ or the completion lock. */
-    void *(*event)(void *task,uint32_t port,uint64_t *value);
+    /* The IOSurfaceSharedEvent (retained) that a port of the task names, or null; and its value, which takes no lock. */
+    void *(*event)(void *task,uint32_t port);
     uint64_t (*event_value)(const void *event);
+    /* These call out, so never under a lock of the device's. event_notify: eventSignaled is called, on another thread, once the value is
+     * reached, at once when it is already. */
     void (*event_signal)(void *event,uint64_t value);
     IOReturn (*event_notify)(void *event,uint64_t value);
     void (*event_done)(void *event);
@@ -145,7 +146,7 @@ public:
     IOReturn createQueue(GpuConnection *,GpuQueueCreated *);
     IOReturn createEvent(GpuConnection *,void *task,uint32_t port,uint64_t initial,GpuEventCreated *);
     IOReturn signal(GpuConnection *,const GpuPoint &);
-    void eventSignaled(void *shared_event,uint64_t value);
+    void eventSignaled(const void *shared);
     IOReturn submit(GpuConnection *,const void *input,size_t bytes,uint64_t *value);
     IOReturn bind(GpuConnection *,const void *input,size_t bytes,uint64_t *value);
     IOReturn wait(GpuConnection *,const void *input,size_t bytes);
@@ -159,7 +160,7 @@ public:
 
     /* The fence interrupt. */
     void completed() {if(started_)scheduler_.complete();}
-    /* Soon after it, on a thread: references go, waiting jobs get their turn. */
+    /* Soon after it, on a thread: other programs hear of shared events, references go, waiting jobs get their turn. */
     void retired();
     /* About once a second, whether the GPU sleeps or not: when the system is short of memory, surfaces nothing used since the last tick give
      * their pages back; a lost interrupt is made good, and a job that never ends is found. */
@@ -184,51 +185,9 @@ public:
 private:
     enum : uint32_t {MaxHandles=65536,MaxIbDwords=0xfffff};   /* CP_INDIRECT_BUFFER's IB_SIZE, bits 0..19 (adreno_pm4.xml) */
     static constexpr uint64_t RenderAddresses=UINT64_C(64)<<30;   /* of the space's 512 GiB, what only the render server may take */
-    struct Arm {GpuTimeline *timeline;uint64_t value;};
-    struct Arms {
-        Arm few[8];
-        Arm *items=few;
-        uint32_t count=0,capacity=8;
-        Arms()=default;
-        ~Arms() {if(items!=few)IODeleteData(items,Arm,capacity);}
-        Arms(const Arms &)=delete;
-        Arms &operator=(const Arms &)=delete;
-        bool add(GpuTimeline *t,uint64_t value,bool keep_min=true)
-        {
-            for(uint32_t i=0;i<count;++i)if(items[i].timeline==t) {
-                if(keep_min?value<items[i].value:value>items[i].value)items[i].value=value;
-                return true;
-            }
-            if(count==capacity) {
-                const uint32_t bigger=capacity*2;
-                Arm *more=IONewData(Arm,bigger);
-                if(!more)return false;
-                for(uint32_t i=0;i<count;++i)more[i]=items[i];
-                if(items!=few)IODeleteData(items,Arm,capacity);
-                items=more;capacity=bigger;
-            }
-            ++t->references;
-            items[count++]={t,value};
-            return true;
-        }
-        void take(Arms &other)
-        {
-            if(items!=few)IODeleteData(items,Arm,capacity);
-            count=other.count;
-            if(other.items==other.few) {
-                items=few;capacity=8;
-                for(uint32_t i=0;i<count;++i)few[i]=other.few[i];
-            } else {
-                items=other.items;capacity=other.capacity;
-                other.items=other.few;other.capacity=8;
-            }
-            other.count=0;
-        }
-    };
     GpuDeviceConfig config_{};
-    /* retire_lock_ serializes signalling and publishing deferred jobs (retire_lock_ -> completion_, never nesting pages_ or lock_).
-     * pages_ serializes what wires buffers and what gives pages back; lock_ everything else: pages_ -> lock_ -> completion_ -> space. */
-    GpuMutex retire_lock_,pages_,lock_;
+    /* pages_ serializes what wires buffers and what gives pages back; lock_ everything else: pages_ -> lock_ -> completion_ -> space. */
+    GpuMutex pages_,lock_;
     GpuScheduler scheduler_;
     GpuCall *sweeper_=nullptr,*worker_=nullptr,*binder_=nullptr;
     GpuConnection *connections_=nullptr;
@@ -246,14 +205,19 @@ private:
     bool started_=false,lost_=false;
 
     GpuConnection *buried_=nullptr;                    /* unreferenced, to be freed outside lock_ */
-    GpuTimeline *shared_events_=nullptr;               /* timelines backed by an IOSurfaceSharedEvent, under lock_ */
-    GpuTimeline *dead_events_=nullptr;                 /* unreferenced shared timelines whose shared_event is freed outside lock_ */
+    enum : unsigned {EventLists=64};
+    GpuTimeline *shared_[EventLists]={};               /* the shared events', by their IOSurfaceSharedEvent */
+    GpuTimeline *buried_events_=nullptr;               /* and the unreferenced, to be freed outside lock_ */
+    GpuTimeline *to_arm_=nullptr;                      /* each counted */
 
     /* Suffix Locked: under lock_. */
     void dropLocked(GpuConnection *);
     void dropTimelineLocked(GpuTimeline *);
     void bury();
-    void arm(Arms &);
+    GpuTimeline **sharedLocked(const void *shared);    /* what points to its timeline, or to the null where that one goes */
+    bool followLocked(GpuTimeline *);
+    void awaitLocked(GpuTimeline *,uint64_t value);
+    void arm();                                        /* without lock_, after whatever may have lined jobs up */
     uint64_t keptLocked() const;                       /* what of its reserve the render server has yet to take */
     IOReturn charge(uint64_t bytes,bool render_server);
     void refund(uint64_t bytes);
@@ -283,11 +247,11 @@ private:
     bool pointsLocked(GpuConnection *,GpuJob *,const uint8_t *points);
     IOReturn resolveLocked(GpuConnection *,GpuJob *,const GpuSubmit &,const uint8_t *arrays);
     IOReturn resolveLocked(GpuConnection *,GpuJob *,const GpuBind &,const uint8_t *arrays);
-    GpuJob *appendLocked(GpuConnection *,GpuJob *,Arms &);
+    GpuJob *appendLocked(GpuConnection *,GpuJob *);
     /* The line: jobs that come to run whatever any program does from now on, in the order in which that became certain. Only what is in it
      * holds others up. Both return the jobs to be marked. */
-    GpuJob *lineUpLocked(GpuJobList &,Arms &);
-    GpuJob *skipLocked(GpuConnection *,const GpuTimeline *queue,Arms &);
+    GpuJob *lineUpLocked(GpuJobList &);
+    GpuJob *skipLocked(GpuConnection *,const GpuTimeline *queue);
     void mark(GpuJob *);
     void letGoLocked(GpuJob *);
     void retireLocked(GpuJob *);
@@ -318,7 +282,7 @@ template<class Ready> IOReturn GpuDevice::sleep(uint32_t *waiting,const bool *cl
     IOReturn status=kIOReturnTimeout;
     for(bool interrupted=false;!interrupted;) {
         const bool polled=power.polled(power.context);
-        if(polled || scheduler_.hasDeferred())retired();
+        if(polled)retired();
         const uint64_t now=GpuNow();
         const uint64_t slice=!polled && !scheduler_.running()?UINT64_MAX:
             now+GpuNsToAbs(polled?PollNs:LostNs);
@@ -329,10 +293,6 @@ template<class Ready> IOReturn GpuDevice::sleep(uint32_t *waiting,const bool *cl
             if(result==GpuWaitWaiting)GpuClearWait();
             status=left?kIOReturnAborted:done?kIOReturnSuccess:lost()?kIOReturnAborted:kIOReturnTimeout;
             break;
-        }
-        if(scheduler_.hasDeferred() && result==GpuWaitWaiting) {
-            GpuClearWait();
-            continue;
         }
         if(result==GpuWaitWaiting)result=GpuBlock();
         interrupted=result==GpuWaitInterrupted;

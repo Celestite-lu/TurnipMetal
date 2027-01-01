@@ -91,26 +91,21 @@ void GpuDevice::assign(GpuBuffer *sparse,const GpuBindRange &range,GpuBuffer *me
 void GpuDevice::rebind()
 {
     for(;;) {
-        bool deferred=false;
+        GpuHeld pages(pages_);
+        GpuJob *job;
+        bool skipped;
         {
-            GpuHeld pages(pages_);
-            GpuJob *job;
-            bool skipped;
-            {
-                GpuHeld held(lock_);
-                if(!(job=scheduler_.takeBind()))break;
-                skipped=job->skipped;
-            }
-            GpuBuffer *const memory=job->memory;
-            if(!skipped && !(skipped=(memory && memory->applied!=GpuPurge::Keep) ||
-                config_.space->rebind(&job->sparse->range,job->range(),job->ranges,memory?&memory->memory:nullptr,memory?memory->access:GpuAccess{})))
-                for(unsigned i=0;i<job->ranges;++i)assign(job->sparse,job->range()[i],memory);
             GpuHeld held(lock_);
-            job->skipped=skipped;
-            scheduler_.bound(job);
-            deferred=scheduler_.hasDeferred();
+            if(!(job=scheduler_.takeBind()))break;
+            skipped=job->skipped;
         }
-        if(deferred)retired();
+        GpuBuffer *const memory=job->memory;
+        if(!skipped && !(skipped=(memory && memory->applied!=GpuPurge::Keep) ||
+            config_.space->rebind(&job->sparse->range,job->range(),job->ranges,memory?&memory->memory:nullptr,memory?memory->access:GpuAccess{})))
+            for(unsigned i=0;i<job->ranges;++i)assign(job->sparse,job->range()[i],memory);
+        GpuHeld held(lock_);
+        job->skipped=skipped;
+        scheduler_.bound(job);
     }
     retired();
 }

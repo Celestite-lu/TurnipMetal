@@ -12,10 +12,10 @@ class IOSurfaceDeviceCache;
 class IOSurfaceSharedEvent;
 class IOSurfaceSharedEventListener;
 using DeviceCacheControl=void (*)(void *accelerator,IOSurfaceDeviceCache *,unsigned operation,unsigned long long,unsigned long long);
-/* Exact C++ signature of IOSurfaceSharedEvent::notifyListener's PFvS3_PS_yyE callback for arm64e PAC type discrimination. */
-using EventNotify=void (*)(OSObject *target,IOSurfaceSharedEvent *,unsigned long long value,unsigned long long options);
+using EventSignaled=void (*)(OSObject *target,IOSurfaceSharedEvent *,unsigned long long value,unsigned long long options);
 #ifndef GPU_HOST_TEST
 static_assert(__builtin_ptrauth_type_discriminator(DeviceCacheControl)==0xf8d7,"IOSurfaceDeviceCache::wait authenticates the pointer with it");
+static_assert(__builtin_ptrauth_type_discriminator(EventSignaled)==0xe90c,"IOSurfaceSharedEventNotification::sendNotification does, too");
 #endif
 /* wait(), accelRelease(), unpurge(), setPurgeable() with the memory's new state, signalEventOperation(): called without the surface's lock,
  * which the last release of a cache takes. free() and purge(), 4 and 5, come with it held. */
@@ -27,17 +27,17 @@ IOSurfaceDeviceCache *cacheOf(OSObject *surface,void *accelerator,unsigned buffe
 void cacheSetControl(IOSurfaceDeviceCache *,void *context,DeviceCacheControl) __asm("__ZN20IOSurfaceDeviceCache14setControlFuncEPvPFvS0_PS_jyyE");
 int cacheSetCurrent(IOSurfaceDeviceCache *) __asm("__ZN20IOSurfaceDeviceCache10setCurrentEv");
 void cacheMemoryValid(IOSurfaceDeviceCache *,bool flush) __asm("__ZN20IOSurfaceDeviceCache20processorDataUpdatedEb");
-IOSurfaceSharedEvent *ioSharedEventRetainFromTask(task_t,uint32_t port) __asm("__ZN20IOSurfaceSharedEvent14retainFromTaskEP4taskj");
-unsigned long long ioSharedEventValue(const IOSurfaceSharedEvent *) __asm("__ZNK20IOSurfaceSharedEvent17getCompletedValueEv");
+IOSurfaceSharedEvent *eventNamed(task_t,uint32_t port) __asm("__ZN20IOSurfaceSharedEvent14retainFromTaskEP4taskj");
+unsigned long long eventValue(const IOSurfaceSharedEvent *) __asm("__ZNK20IOSurfaceSharedEvent17getCompletedValueEv");
 void eventSignal(IOSurfaceSharedEvent *,unsigned long long value) __asm("__ZN20IOSurfaceSharedEvent15signalCompletedEy");
-IOSurfaceSharedEventListener *ioSharedEventListener(thread_call_priority_t) __asm("__ZN28IOSurfaceSharedEventListener8listenerE22thread_call_priority_t");
-IOReturn ioSharedEventNotify(IOSurfaceSharedEvent *,IOSurfaceSharedEventListener *,unsigned long long value,unsigned long long options,
-    OSObject *target,EventNotify) __asm("__ZN20IOSurfaceSharedEvent14notifyListenerEP28IOSurfaceSharedEventListeneryyP8OSObjectPFvS3_PS_yyE");
+IOSurfaceSharedEventListener *eventListener(thread_call_priority_t) __asm("__ZN28IOSurfaceSharedEventListener8listenerE22thread_call_priority_t");
+IOReturn eventNotify(IOSurfaceSharedEvent *,IOSurfaceSharedEventListener *,unsigned long long value,unsigned long long options,
+    OSObject *target,EventSignaled) __asm("__ZN20IOSurfaceSharedEvent14notifyListenerEP28IOSurfaceSharedEventListeneryyP8OSObjectPFvS3_PS_yyE");
 
 namespace {
 GpuDevice *gDevice;
 OSObject *gAccelerator;
-IOSurfaceSharedEventListener *gEventListener;
+IOSurfaceSharedEventListener *gListener;
 
 void control(void *,IOSurfaceDeviceCache *cache,unsigned operation,unsigned long long argument,unsigned long long)
 {
@@ -69,32 +69,22 @@ void done(void *surface,void *watch)
     if(watch)static_cast<OSObject *>(watch)->release();
     static_cast<OSObject *>(surface)->release();
 }
-void eventSignaled(OSObject *,IOSurfaceSharedEvent *event,unsigned long long value,unsigned long long)
+void signaled(OSObject *,IOSurfaceSharedEvent *event,unsigned long long,unsigned long long) {gDevice->eventSignaled(event);}
+void *eventOf(void *task,uint32_t port) {return eventNamed(static_cast<task_t>(task),port);}
+uint64_t valueOf(const void *event) {return eventValue(static_cast<const IOSurfaceSharedEvent *>(event));}
+void reach(void *event,uint64_t value) {eventSignal(static_cast<IOSurfaceSharedEvent *>(event),value);}
+IOReturn tellOf(void *event,uint64_t value)
 {
-    gDevice->eventSignaled(event,value);
+    return eventNotify(static_cast<IOSurfaceSharedEvent *>(event),gListener,value,0,gAccelerator,signaled);
 }
-void *eventLookUp(void *task,uint32_t port,uint64_t *value)
-{
-    IOSurfaceSharedEvent *event=ioSharedEventRetainFromTask(static_cast<task_t>(task),port);
-    if(!event)return nullptr;
-    *value=ioSharedEventValue(event);
-    return event;
-}
-uint64_t eventValue(const void *event) {return ioSharedEventValue(static_cast<const IOSurfaceSharedEvent *>(event));}
-void eventSignalService(void *event,uint64_t value) {eventSignal(static_cast<IOSurfaceSharedEvent *>(event),value);}
-IOReturn eventNotify(void *event,uint64_t value)
-{
-    return ioSharedEventNotify(static_cast<IOSurfaceSharedEvent *>(event),gEventListener,value,0,gAccelerator,eventSignaled);
-}
-void eventDone(void *event) {static_cast<OSObject *>(event)->release();}
+void drop(void *event) {static_cast<OSObject *>(event)->release();}
 }
 
 bool GpuSurfaceCachesStart(GpuDevice *device,OSObject *accelerator,GpuServices *services)
 {
-    if(!gEventListener && !(gEventListener=ioSharedEventListener(THREAD_CALL_PRIORITY_KERNEL_HIGH)))return false;
+    if(!(gListener=eventListener(THREAD_CALL_PRIORITY_KERNEL_HIGH)))return false;
     gDevice=device;gAccelerator=accelerator;
     services->surface_watch=watch;services->surface_written=written;services->surface_done=done;
-    services->event=eventLookUp;services->event_value=eventValue;services->event_signal=eventSignalService;
-    services->event_notify=eventNotify;services->event_done=eventDone;
+    services->event=eventOf;services->event_value=valueOf;services->event_signal=reach;services->event_notify=tellOf;services->event_done=drop;
     return true;
 }

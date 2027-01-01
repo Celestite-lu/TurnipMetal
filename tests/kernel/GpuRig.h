@@ -48,8 +48,7 @@ class Rig : public Machine {
             }
         }
     };
-    inline static void *(*event_look_)(void *,uint32_t,uint64_t *);
-    inline static uint64_t (*event_val_)(const void *);
+    inline static void *(*event_look_)(void *,uint32_t);
     inline static void (*event_sig_)(void *,uint64_t);
     inline static IOReturn (*event_not_)(void *,uint64_t);
     inline static void (*event_rel_)(void *);
@@ -60,8 +59,7 @@ class Rig : public Machine {
             std::_Exit(1);
         }
     }
-    static void *eventLook(void *task,uint32_t port,uint64_t *value) {checkUnlocked();return event_look_(task,port,value);}
-    static uint64_t eventVal(const void *e) {checkUnlocked();return event_val_(e);}
+    static void *eventLook(void *task,uint32_t port) {checkUnlocked();return event_look_(task,port);}
     static void eventSig(void *e,uint64_t v) {checkUnlocked();event_sig_(e,v);}
     static IOReturn eventNot(void *e,uint64_t v) {checkUnlocked();return event_not_(e,v);}
     static void eventRel(void *e) {checkUnlocked();event_rel_(e);}
@@ -97,7 +95,6 @@ public:
         CHECK(GpuSurfaceCachesStart(&device,&accelerator,&config.services));
         mark_=config.services.surface_written;config.services.surface_written=written;
         event_look_=config.services.event;config.services.event=eventLook;
-        event_val_=config.services.event_value;config.services.event_value=eventVal;
         event_sig_=config.services.event_signal;config.services.event_signal=eventSig;
         event_not_=config.services.event_notify;config.services.event_notify=eventNot;
         event_rel_=config.services.event_done;config.services.event_done=eventRel;

@@ -85,7 +85,9 @@ struct GpuBoState { uint64_t handle; uint32_t state, zero; };
  * queue did, or because there was no memory for its surfaces; stored before value_slot passes it. A skipped job still signals. */
 struct GpuQueueCreated { uint64_t handle; uint32_t value_slot, fault_slot; };
 
-struct GpuEventCreate { uint64_t initial; uint32_t port, zero; };    /* port: an IOSurfaceSharedEvent in the caller's task, and initial zero; or zero */
+/* port: zero, or the caller's of an IOSurfaceSharedEvent, and initial zero: then the two have one value, which others raise as well. The
+ * slot of such an event may be behind until a job waits for it, and GpuMethodWait refuses it: IOSurface waits for it. */
+struct GpuEventCreate { uint64_t initial; uint32_t port, zero; };
 struct GpuEventCreated { uint64_t handle; uint32_t value_slot, zero; };
 
 /* Followed by GpuIb[ibs], GpuSurfaceUse[surfaces], GpuPoint[waits], GpuPoint[signals]; the input is exactly that long. The job runs in

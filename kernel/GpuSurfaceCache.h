@@ -4,8 +4,8 @@
 #include "GpuDevice.h"
 class OSObject;
 
-/* The CPU's lock of an IOSurface waits for the GPU's writes, and shared events bridge IOSurfaceSharedEvent to GpuTimeline.
- * Fills services' surface_watch/written/done and event/event_value/event_signal/event_notify/event_done.
- * accelerator: the IOService (OSObject) the caches and event notifications are for. */
+/* The CPU's lock of an IOSurface waits for the GPU's writes: through the device cache that IOSurface.kext keeps in a surface for each
+ * device. And shared events are its IOSurfaceSharedEvents. Fills services' members for both; false without memory. accelerator: the
+ * IOService the caches are for. */
 bool GpuSurfaceCachesStart(GpuDevice *,OSObject *accelerator,GpuServices *services);
 #endif

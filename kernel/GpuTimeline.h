@@ -49,8 +49,8 @@ struct GpuJobList {
  * before it. mach_absolute_time. */
 struct GpuRun {uint32_t seq;uint64_t since,done;};
 
-/* A value that only grows: a queue's jobs done, or an event's signalled value. Counted under GpuDevice::lock_ by its handles, its queue,
- * the jobs that name it, the surfaces it wrote last, and temporary holds across IOSurface.kext calls. */
+/* A value that only grows: a queue's jobs done, or an event's signalled value. Counted by its handles, its queue, the jobs that name it,
+ * the surfaces it wrote last and who uses it without the device's lock; the count is under that lock. */
 struct GpuTimeline {
     uint32_t references=1;
     uint64_t value=0;                                  /* written under the completion lock */
@@ -59,10 +59,13 @@ struct GpuTimeline {
     GpuJobList held;                                   /* jobs not in the line, for want of a value of this one */
     GpuView *views=nullptr;                            /* written under the device's and the completion lock */
     uint32_t waiting=0;                                /* threads of the kernel asleep on it, as GpuSlots::waiting */
-    /* Of an event backed by an IOSurfaceSharedEvent; under GpuDevice::lock_. */
-    void *shared_event=nullptr;                        /* retained IOSurfaceSharedEvent *, immutable while referenced */
-    uint64_t armed=UINT64_MAX;                         /* lowest held value armed with notifyListener, or UINT64_MAX */
-    GpuTimeline *next_shared=nullptr;                  /* on GpuDevice::shared_events_, or dead_events_ once references == 0 */
+    /* Of a shared event: the IOSurfaceSharedEvent, retained, whose value this one follows; the next one in its list; the lowest value that
+     * held jobs wait for and IOSurface tells of, or zero; whether it has yet to be asked to, and the next such one. */
+    void *shared=nullptr;
+    GpuTimeline *next_shared=nullptr;
+    uint64_t armed=0;
+    bool to_arm=false;
+    GpuTimeline *next_to_arm=nullptr;
     /* Of a queue. */
     uint64_t submitted=0;                              /* the value of its newest job */
     uint64_t served=0;                                 /* the number, among all, of its last job that went on a ring */

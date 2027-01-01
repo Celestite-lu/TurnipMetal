@@ -2,6 +2,7 @@
 /* What a program may rely on (gpu_abi.h), against a modelled GPU: the one in the GpuMachine.h of the include path. */
 #include "GpuRig.h"
 #include <atomic>
+#include <chrono>
 #include <list>
 #include <thread>
 
@@ -880,16 +881,17 @@ static void polledFence()
     rig.device.tick();
     rig.run();
     CHECK((rig.ran==Tags{1,2}) && b.slot(bq.value_slot)==1);
-    /* Same when the fence belongs to a deferred IOSurfaceSharedEvent signal. */
+    /* And others hear of a shared event that such a job signals. */
     IOSurfaceSharedEvent *se=Rig::sharedEvent(1,{&a.task,&b.task});
-    const auto mine=a.importEvent(1),theirs=b.importEvent(1);
+    const auto mine=a.importEvent(1);
     a.submit(aq.handle,{{a.ib(3)},{},{},{{mine.handle,1}}});
-    CHECK(rig.step() && !b.slot(theirs.value_slot) && !se->completedValue());
-    b.submit(bq.handle,{{b.ib(4)},{},{{theirs.handle,1}}});
-    CHECK(!b.slot(theirs.value_slot) && !rig.onRing());
-    rig.device.tick();
+    CHECK(rig.step() && !a.slot(mine.value_slot) && !se->completedValue());
+    b.submit(bq.handle,{{b.ib(4)}});
+    CHECK(a.slot(mine.value_slot)==1);
+    rig.settle();
+    CHECK(se->completedValue()==1);
     rig.run();
-    CHECK((rig.ran==Tags{1,2,3,4}) && b.slot(bq.value_slot)==2 && b.slot(theirs.value_slot)==1 && se->completedValue()==1);
+    CHECK((rig.ran==Tags{1,2,3,4}));
 }
 
 static void sharedEvents()
@@ -916,30 +918,25 @@ static void sharedEvents()
     for(int i=0;i<5000;++i)many.push_back(b.importEvent(10));
     CHECK(se->references==2);                          /* all handles share one GpuTimeline */
     for(const auto &e:many) {CHECK(b.slot(e.value_slot)==5);CHECK(!rig.device.closeHandle(b.c,e.handle));}
-    CHECK(b.slot(theirs.value_slot)==5 && b.wait({{theirs.handle,6}},now())==kIOReturnTimeout);
+    CHECK(b.slot(theirs.value_slot)==5 && b.wait({{q.handle,1},{theirs.handle,5}},now())==kIOReturnBadArgument);   /* IOSurface does that */
     a.quit();                                          /* the event lives on in b */
-    CHECK(se->references==3);                          /* test + GpuTimeline + pending notifyListener from wait(6) */
-    /* GPU signals IOSurfaceSharedEvent before queue completion publishes, including cross-queue work behind it on the same ring. */
-    const auto q2=b.queue();
+    CHECK(se->references==2);
+    /* The job is done at the interrupt; its thread tells IOSurface. */
     b.submit(q.handle,{{b.ib(2)},{},{},{{theirs.handle,6}}});
-    b.submit(q2.handle,{{b.ib(3)},{},{{theirs.handle,6}}});
-    CHECK(rig.step() && rig.step());
+    CHECK(rig.step());
     rig.device.completed();
-    CHECK(b.slot(q.value_slot)==1 && b.slot(q2.value_slot)==0 && se->completedValue()==5);   /* deferred until retired() signals se */
+    CHECK(b.slot(q.value_slot)==2 && b.slot(theirs.value_slot)==6 && se->completedValue()==5);
     rig.device.retired();
-    rig.settle();
-    CHECK(se->completedValue()==6 && se->references==2 && b.slot(q.value_slot)==2 && b.slot(q2.value_slot)==1 && b.slot(theirs.value_slot)==6);
-    /* Duplicate import observes an external advance immediately and unblocks waiting jobs. */
-    b.submit(q.handle,{{b.ib(4)},{},{{theirs.handle,8}}});
+    CHECK(se->completedValue()==6);
+    /* Once another process signalled, whoever looks next sees it, and IOSurface's thread has nothing left to do. */
+    b.submit(q.handle,{{b.ib(3)},{},{{theirs.handle,8}}});
     CHECK(!rig.step());
     se->signal(8);
-    const auto dup=b.importEvent(10);
-    CHECK(b.slot(dup.value_slot)==8);
+    b.submit(b.queue().handle,{{b.ib(4)},{},{{theirs.handle,8}}});
     rig.run();
-    CHECK(rig.ran.back()==4);
-    /* Closing the last handle releases IOSurfaceSharedEvent immediately without waiting for sweeper_. */
-    CHECK(!rig.device.closeHandle(b.c,theirs.handle) && !rig.device.closeHandle(b.c,dup.handle));
-    rig.settle();
+    CHECK(rig.ran.size()==4 && b.slot(theirs.value_slot)==8);
+    /* With its last handle goes the reference. */
+    CHECK(!rig.device.closeHandle(b.c,theirs.handle));
     CHECK(se->references==1);
 }
 
@@ -948,92 +945,115 @@ static void sharedEventWaits()
     Rig rig;
     Client a(rig,"a");
     const auto q1=a.queue(),q2=a.queue();
-    IOSurfaceSharedEvent *se1=Rig::sharedEvent(1,{&a.task}),*se2=Rig::sharedEvent(2,{&a.task});
-    const auto e1=a.importEvent(1),e2=a.importEvent(2);
-    /* Out-of-order waits (10 then 5): lower target re-arms; partial wake releases 5 and re-arms 10. */
-    a.submit(q1.handle,{{a.ib(10)},{},{{e1.handle,10}}});
-    a.submit(q2.handle,{{a.ib(5)},{},{{e1.handle,5}}});
+    IOSurfaceSharedEvent *se=Rig::sharedEvent(1,{&a.task}),*other=Rig::sharedEvent(2,{&a.task});
+    const auto e=a.importEvent(1),o=a.importEvent(2);
+    /* IOSurface tells of the lowest value, and then of the next. */
+    a.submit(q1.handle,{{a.ib(10)},{},{{e.handle,10}}});
+    a.submit(q2.handle,{{a.ib(5)},{},{{e.handle,5}}});
     CHECK(!rig.step());
-    se1->signal(5);
+    se->signal(5);
     rig.run();
-    CHECK(rig.ran==Tags{5} && a.slot(e1.value_slot)==5);
-    se1->signal(10);
+    CHECK(rig.ran==Tags{5} && a.slot(e.value_slot)==5);
+    se->signal(10);
     rig.run();
-    CHECK((rig.ran==Tags{5,10}) && a.slot(e1.value_slot)==10);
-
-    /* Deduplicated ascending waits (15 then 20): 20 does not arm until 15 fires. */
-    const unsigned before=se1->notify_calls.load();
-    a.submit(q1.handle,{{a.ib(15)},{},{{e1.handle,15}}});
-    a.submit(q2.handle,{{a.ib(20)},{},{{e1.handle,20}}});
-    CHECK(se1->notify_calls.load()==before+1);
-    se1->signal(15);
+    CHECK((rig.ran==Tags{5,10}) && a.slot(e.value_slot)==10);
+    /* It is asked once for both of these, and again when the first has come. */
+    const unsigned before=se->notify_calls;
+    a.submit(q1.handle,{{a.ib(15)},{},{{e.handle,15}}});
+    a.submit(q2.handle,{{a.ib(20)},{},{{e.handle,20}}});
+    CHECK(se->notify_calls==before+1);
+    se->signal(15);
     rig.run();
-    CHECK((rig.ran==Tags{5,10,15}) && se1->notify_calls.load()==before+2);
-    se1->signal(20);
+    CHECK((rig.ran==Tags{5,10,15}) && se->notify_calls==before+2);
+    se->signal(20);
     rig.run();
     CHECK((rig.ran==Tags{5,10,15,20}));
-
-    /* Multi-event wait chain (se1 -> se2): waking se1 arms se2 cleanly. */
-    a.submit(q1.handle,{{a.ib(30)},{},{{e1.handle,25},{e2.handle,3}}});
-    se1->signal(25);
+    /* A job of this connection brings it past a value IOSurface was asked for, so the jobs behind that need to be told of theirs. */
+    a.submit(q1.handle,{{a.ib(21)},{},{{e.handle,22}}});
+    a.submit(q1.handle,{{a.ib(22)},{},{{e.handle,30}}});
+    a.submit(q2.handle,{{a.ib(23)},{},{},{{e.handle,25}}});
     rig.run();
-    CHECK(rig.ran.back()==20);                         /* still held on se2 */
-    se2->signal(3);
+    CHECK(rig.ran.size()==6 && rig.ran.back()==21 && se->completedValue()==25);
+    se->signal(30);
+    rig.run();
+    CHECK(rig.ran.back()==22);
+    /* One after the other. */
+    a.submit(q1.handle,{{a.ib(30)},{},{{e.handle,35},{o.handle,3}}});
+    se->signal(35);
+    rig.run();
+    CHECK(rig.ran.back()==22 && other->pendingCount()==1);
+    other->signal(3);
     rig.run();
     CHECK(rig.ran.back()==30);
-
-    /* Fast-path already-reached external signal on an asleep GPU wakes asynchronously without blocking submit(). */
-    IOSurfaceSharedEvent *se3=Rig::sharedEvent(3,{&a.task});
-    const auto e3=a.importEvent(3);
-    se3->signal(4);
+    /* What was signalled already holds nobody, and the caller does not wait for the GPU to wake. */
+    other->signal(4);
     rig.asleep=true;
-    a.submit(q1.handle,{{a.ib(31)},{},{{e3.handle,4}}});
-    CHECK(rig.asleep && !rig.onRing());
+    a.submit(q1.handle,{{a.ib(31)},{},{{o.handle,4}}});
+    CHECK(rig.asleep && !rig.onRing() && !other->pendingCount());
     rig.run();
     CHECK(!rig.asleep && rig.ran.back()==31);
-
-    /* Over 8 concurrent downstream arms (exercises dynamic Arms growth) + iterative already-reached chain. */
-    std::vector<IOSurfaceSharedEvent *> many_se;
-    std::vector<GpuEventCreated> many_ev;
+    /* One call can leave any number of events to ask for. */
     const auto gate=a.event();
-    for(uint32_t i=0;i<12;++i) {
-        many_se.push_back(Rig::sharedEvent(100+i,{&a.task}));
-        many_ev.push_back(a.importEvent(100+i));
-        a.submit(a.queue().handle,{{a.ib(100+i)},{},{{gate.handle,1},{many_ev[i].handle,1}}});
+    std::vector<IOSurfaceSharedEvent *> many;
+    for(uint32_t i=0;i<100;++i) {
+        many.push_back(Rig::sharedEvent(100+i,{&a.task}));
+        a.submit(a.queue().handle,{{a.ib(100+i)},{},{{gate.handle,1},{a.importEvent(100+i).handle,1}}});
     }
-    CHECK(!rig.device.signal(a.c,{gate.handle,1}));
+    CHECK(!many[99]->pendingCount() && !rig.device.signal(a.c,{gate.handle,1}));
     CHECK(!rig.step());
-    for(IOSurfaceSharedEvent *one:many_se)one->signal(1);
+    for(IOSurfaceSharedEvent *one:many) {CHECK(one->pendingCount()==1);one->signal(1);}
+    const size_t ran=rig.ran.size();
     rig.run();
-    CHECK(rig.ran.size()==18);
+    CHECK(rig.ran.size()==ran+100);
+}
 
-    /* Direct GpuDevice::wait() on an externally signalled IOSurfaceSharedEvent: WaitAll (max) and WaitAny (min). */
-    IOSurfaceSharedEvent *se4=Rig::sharedEvent(4,{&a.task});
-    const auto e4=a.importEvent(4);
-    IOReturn wait_all_status=kIOReturnBusy,wait_any_status=kIOReturnBusy;
-    std::thread tw_all([&] {wait_all_status=a.wait({{e4.handle,5},{e4.handle,10}},UINT64_MAX,0);});
-    std::thread tw_any([&] {wait_any_status=a.wait({{e4.handle,5},{e4.handle,10}},UINT64_MAX,GpuWaitAny);});
-    while(se4->pendingCount()<2)std::this_thread::yield();
-    se4->signal(5);
-    tw_any.join();
-    CHECK(!wait_any_status && wait_all_status==kIOReturnBusy);
-    se4->signal(10);
-    tw_all.join();
-    CHECK(!wait_all_status);
-
-    /* notifyListener failure resets armed so a later wait can retry cleanly, and GpuDevice::wait() returns the error instead of hanging. */
-    IOSurfaceSharedEvent *se5=Rig::sharedEvent(5,{&a.task});
-    const auto e5=a.importEvent(5);
+/* IOSurface has no memory to tell with: the job fails at once and still signals, rather than wait for good. */
+static void sharedEventRefused()
+{
+    Rig rig;
+    Client a(rig,"a");
+    const auto q=a.queue();
+    Rig::sharedEvent(1,{&a.task});
+    const auto e=a.importEvent(1),done=a.event();
     IOSurfaceSharedEventListener::singleton().fail_notify=true;
-    a.submit(q1.handle,{{a.ib(40)},{},{{e5.handle,2}}});
-    CHECK(se5->pendingCount()==0);
-    CHECK(a.wait({{e5.handle,2}},UINT64_MAX)==kIOReturnNoMemory);
-    IOSurfaceSharedEventListener::singleton().fail_notify=false;
-    a.submit(q2.handle,{{a.ib(41)},{},{{e5.handle,2}}});
-    CHECK(se5->pendingCount()==1);
-    se5->signal(2);
+    a.submit(q.handle,{{a.ib(1)},{},{{e.handle,2}},{{done.handle,1}}});
+    a.submit(q.handle,{{a.ib(2)}});
     rig.run();
-    CHECK(rig.ran.size()==20);
+    CHECK(rig.ran==Tags{2} && a.slot(q.fault_slot)==1 && a.slot(q.value_slot)==2 && a.slot(done.value_slot)==1 && !a.slot(e.value_slot));
+    IOSurfaceSharedEventListener::singleton().fail_notify=false;
+    a.submit(q.handle,{{a.ib(3)},{},{{e.handle,2}}});
+    CHECK(!rig.step());
+    CHECK(!rig.device.signal(a.c,{e.handle,2}));
+    rig.run();
+    CHECK(rig.ran.back()==3);
+}
+
+/* Every thread of a race: programs that submit, IOSurface's, and other processes that signal. Nobody is forgotten. */
+static void sharedEventRace()
+{
+    Rig rig;
+    Client a(rig,"a"),b(rig,"b");
+    enum : uint64_t {Rounds=300};
+    IOSurfaceSharedEvent *se=Rig::sharedEvent(1,{&a.task,&b.task});
+    const auto in_a=a.importEvent(1),in_b=b.importEvent(1);
+    const auto aq=a.queue(),bq=b.queue();
+    const GpuIb ia=a.ib(1),ib=b.ib(2);
+    std::thread waits([&] {for(uint64_t i=1;i<=Rounds;++i)a.submit(aq.handle,{{ia},{},{{in_a.handle,3*i}}});});
+    std::thread signals([&] {for(uint64_t i=1;i<=Rounds;++i)b.submit(bq.handle,{{ib},{},{{in_b.handle,3*i-2}},{{in_b.handle,3*i-1}}});});
+    const auto end=std::chrono::steady_clock::now()+std::chrono::seconds(60);
+    const auto late=[&] {return std::chrono::steady_clock::now()>end;};
+    std::thread outside([&] {
+        for(uint64_t i=1;i<=Rounds;++i) {
+            se->signal(3*i-2);
+            while(se->completedValue()<3*i-1 && !late())std::this_thread::yield();
+            se->signal(3*i);
+        }
+    });
+    while((a.slot(aq.value_slot)<Rounds || b.slot(bq.value_slot)<Rounds) && !late()) {
+        if(rig.step())rig.interrupt();else rig.settle();
+    }
+    waits.join();signals.join();outside.join();
+    CHECK(rig.ran.size()==2*Rounds);
 }
 
 static void sharedEventAbandoned()
@@ -1046,17 +1066,15 @@ static void sharedEventAbandoned()
         const auto e=a.importEvent(77);
         const auto q=a.queue();
         a.submit(q.handle,{{a.ib(1)},{},{{e.handle,100}}});
-        CHECK(se->pendingCount()==1 && se->references==3);   /* test + GpuTimeline + pending notifyListener */
+        CHECK(se->pendingCount()==1 && se->references==3);   /* the test's, the timeline's and IOSurface's own */
         a.quit();
         rig.run();
     }
-    /* GpuTimeline is gone immediately (no reference cycle); only test + IOSurface pending notify retain se. */
+    /* The timeline is gone, and what IOSurface still has to tell of finds nobody. */
     CHECK(se->references==2 && rig.accelerator.refs==2);
-    /* Late signal arrives after GpuTimeline was destroyed: safely ignored and drops the pending notify ref. */
     se->signal(100);
     rig.settle();
     CHECK(se->references==1 && rig.accelerator.refs==1);
-    /* Re-importing the same IOSurfaceSharedEvent afterwards sees 100 and works cleanly. */
     Client b(rig,"b");
     se->visible.insert(&b.task);
     const auto e2=b.importEvent(77);
@@ -1458,7 +1476,7 @@ int main()
     memory();closing();imports();budget();idleOrder();youngerThanAWait();purgeable();purgeRace();closedInTheSweep();surfaces();surfacePages();
     besideALargeSurface();idleSurfaces();renderServerFirst();
     order();surfaceOrder();promises();governor();limits();fairness();desktop();awaited();across();zeros();cpuLocks();surfacePurge();
-    waiting();polledFence();sharedEvents();sharedEventWaits();sharedEventAbandoned();dying();
+    waiting();polledFence();sharedEvents();sharedEventWaits();sharedEventRefused();sharedEventRace();sharedEventAbandoned();dying();
     recoveryOfQueues();skippedWriter();recoveryLimits();recovery();recoveryOfBoth();endless();lostWriters();asleep();recovering();refusals();clocks();
     HostShutdown();
     if(!failures)std::puts("gpu device: ok");

@@ -450,7 +450,8 @@ Value fenceTexture(const Call &c) {
     return {};
 }
 
-// atomic.<global|local>.<operation>[.<sign>].<type>, of which Metal knows no other order than the relaxed one
+// atomic.<global|local>.<operation>[.<sign>].<type>, whose last operands are the memory order, a second one for an exchange that fails, the scope
+// and whether it is volatile. Each order but the relaxed one, which is 0, counts as the strongest.
 Value atomic(const Call &c) {
     using Change = llvm::AtomicRMWInst;
     static const std::unordered_map<std::string_view, Change::BinOp> changes = {
@@ -461,17 +462,25 @@ Value atomic(const Call &c) {
     auto operation = rest.rsplit('.').first;
     if (memory != "global" && memory != "local") c.refuse();
     auto *t = operation == "store" ? c.operand(1)->getType() : c.call.getType()->isVoidTy() ? c.operand(1)->getType() : c.call.getType();
-    if (operation == "load") return c.t.load(c.t.deref(c.operand(0), t), t, atomicAccess);
-    if (operation == "store") return c.t.store(c.t.deref(c.operand(0), t), t, c.t.get(c.operand(1)), atomicAccess), Value{};
-    if (operation == "cmpxchg.weak") {                 // returns the old value and also leaves it in the expected one
+    const bool exchange = operation == "cmpxchg.weak";
+    const bool relaxed = c.constant(c.count() - 3) == 0 && (!exchange || c.constant(c.count() - 4) == 0);
+    const auto order = relaxed ? llvm::AtomicOrdering::Monotonic : llvm::AtomicOrdering::SequentiallyConsistent;
+    if (operation == "load" || operation == "store") {
+        auto *cell = c.t.deref(c.operand(0), t);
+        return c.t.ordered(order, cell->modes, [&] {
+            if (operation == "load") return c.t.load(cell, t, atomicAccess);
+            return c.t.store(cell, t, c.t.get(c.operand(1)), atomicAccess), Value{};
+        });
+    }
+    if (exchange) {                                    // returns the old value and also leaves it in the expected one
         auto *expected = c.t.deref(c.operand(1), t);
-        nir_def *old = c.t.exchange(c.operand(0), t, nir_load_deref(c.b(), expected), c.def(2));
+        nir_def *old = c.t.exchange(c.operand(0), t, nir_load_deref(c.b(), expected), c.def(2), order);
         nir_store_deref(c.b(), expected, old, 1);
         return {old};
     }
     auto it = changes.find(std::string_view(operation));
     if (it == changes.end()) c.refuse();
-    return {c.t.change(c.operand(0), t, it->second, c.def(1))};
+    return {c.t.change(c.operand(0), t, it->second, c.def(1), order)};
 }
 
 // load.device_coherent.<type>.<pointer>, load.system_coherent.volatile...

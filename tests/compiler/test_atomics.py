@@ -176,9 +176,9 @@ ret <4 x float> %r''', [('float %one', test_stages.varying(0, 0)), ('ptr addrspa
 
 
 class Orders(unittest.TestCase):
-    def fences(self, instruction):
+    def fences(self, instruction, declarations=''):
         """How many the GPU gets before and after what it does with %cell, and how often a core forgets what it read of other threadgroups' memory."""
-        code = test_stages.machine_code('@shared = internal addrspace(3) global i32 undef\n' + air.kernel(
+        code = test_stages.machine_code('@shared = internal addrspace(3) global i32 undef\n' + declarations + air.kernel(
             instruction, [], ['i32'], extra=[('ptr addrspace(1) %cell', '!"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write"')])).split('Native code')[1]
         before, after = re.match(r'(.*)\b(?:atomic|ldg|stg)\.(.*)\bstg\.', code, re.DOTALL).groups()
         return before.count('fence.'), after.count('fence.'), code.count('ccinv')
@@ -197,6 +197,23 @@ class Orders(unittest.TestCase):
                                     ('store atomic i32 1, ptr addrspace(1) %cell release, align 4\n%r0 = add i32 0, 0', (1, 0, 0))):
             with self.subTest(instruction):
                 self.assertEqual(fences, self.fences(instruction))
+
+    def test_of_metal(self):
+        """Whether its functions ask for acquire, 2, or for all, 5, they get a fence on both sides."""
+        declarations = '''declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)
+declare i32 @air.atomic.local.add.u.i32(ptr addrspace(3), i32, i32, i32, i1)
+declare i32 @air.atomic.global.load.i32(ptr addrspace(1), i32, i32, i1)
+declare void @air.atomic.global.store.i32(ptr addrspace(1), i32, i32, i32, i1)
+declare i32 @air.atomic.global.cmpxchg.weak.i32(ptr addrspace(1), ptr, i32, i32, i32, i32, i1)
+'''
+        for order, fences in ((0, (0, 0, 0)), (2, (1, 1, 1)), (5, (1, 1, 1))):
+            for call in (f'%r0 = call i32 @air.atomic.global.add.u.i32(ptr addrspace(1) %cell, i32 1, i32 {order}, i32 2, i1 true)',
+                         f'%r0 = call i32 @air.atomic.global.load.i32(ptr addrspace(1) %cell, i32 {order}, i32 2, i1 true)',
+                         f'call void @air.atomic.global.store.i32(ptr addrspace(1) %cell, i32 1, i32 {order}, i32 2, i1 true)\n%r0 = add i32 0, 0',
+                         f'%e = alloca i32\nstore i32 0, ptr %e\n%r0 = call i32 @air.atomic.global.cmpxchg.weak.i32(ptr addrspace(1) %cell, ptr %e, i32 1, i32 0, i32 {order}, i32 2, i1 true)'):
+                with self.subTest(call):
+                    self.assertEqual(fences, self.fences(call, declarations))
+            self.assertEqual(fences[:2] + (0,), self.fences(f'%r0 = call i32 @air.atomic.local.add.u.i32(ptr addrspace(3) @shared, i32 1, i32 {order}, i32 1, i1 true)', declarations))
 
 
 class Refusals(unittest.TestCase):

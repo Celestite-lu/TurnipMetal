@@ -31,12 +31,12 @@ The family is the first Apple GPU that has the feature. These are the features o
 | Apple 4 | 8 | 3 | 1 | 0 | 0 | 0 |
 | Apple 5 | 6 | 1 | 2 | 0 | 0 | 0 |
 | Apple 6 | 8 | 4 | 6 | 2 | 0 | 0 |
-| Apple 7 | 19 | 4 | 3 | 2 | 0 | 0 |
+| Apple 7 | 19 | 5 | 2 | 2 | 0 | 0 |
 | Apple 8 | 4 | 0 | 1 | 1 | 0 | 0 |
 | Apple 9 | 6 | 1 | 1 | 3 | 0 | 1 |
 | Apple 10 | 0 | 4 | 1 | 2 | 0 | 0 |
 | Apple 11 | 0 | 0 | 0 | 2 | 2 | 0 |
-| **All** | **84** | **25** | **20** | **13** | **2** | **3** |
+| **All** | **84** | **26** | **19** | **13** | **2** | **3** |
 
 ### Apple 2
 
@@ -162,7 +162,7 @@ The family is the first Apple GPU that has the feature. These are the features o
 | Command allocators | 🟡 | allocatedSize always answers 0. | | `metal4.frames-in-flight` |
 | Machine learning encoding | 🔵 | No case makes a machine learning encoder. | | |
 | Tensors | 🟡 | Tensors of more than one plane are refused. | | `tensors.bytes`, `tensors.types`, `tensors.shader`, `tensors.sliced`, `tensors.of-a-pointer`, `tensors.copied`, `tensors.refused` |
-| Acquire and release memory ordering atomics | 🟡 | The order that a shader asks for is not looked at. | | |
+| Acquire and release memory ordering atomics | 🔵 | Checked by the compiler's tests, not on the device. | | |
 | 2 x 1 and 1 x 2 block texture reads | ⬜ | A shader that uses them does not compile. | | |
 | Integer coordinate offsets for texture reads and atomics | 🔵 | Reads are checked with offsets, atomic operations are not. | | |
 | Generic address space | ⬜ | Not written yet. | | |

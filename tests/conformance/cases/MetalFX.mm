@@ -190,4 +190,3 @@ CASE("metalfx.frame-interpolator-metal-4", 120) {
     require(interpolator, @"no frame interpolator");
     interpolate(interpolator, true);
 }
-

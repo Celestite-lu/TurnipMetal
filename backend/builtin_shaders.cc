@@ -146,6 +146,11 @@ void encode(const Rows &rows) {
     nir_pop_if(b, nullptr);
 }
 
+void encodeOffset(const Rows &rows) {
+    nir_def *origin = rows.load(offsetof(Rows::Coded, origin), 2);
+    encode({rows.b, rows.record, nir_iadd(rows.b, rows.at, origin)});
+}
+
 void copy(const Rows &rows) {
     nir_builder *b = rows.b;
     nir_def *from = rows.texel(offsetof(adreno::CopiedRows, from), offsetof(adreno::CopiedRows, bytesPerRowFrom),
@@ -383,7 +388,9 @@ int main() {
         printf("{tu_builtin_shader_%u, %zu},\n", i, sizes[i]);
     printf("};\n");
 
-    void (*const steps[])(const Rows &) = {decode, encode, copy, nanoseconds, pickSample, writeDispatch, instances, makeMeshRoom, makeMeshletDraws};
+    void (*const steps[])(const Rows &) = {
+        decode, encode, copy, nanoseconds, pickSample, writeDispatch, instances, makeMeshRoom, makeMeshletDraws, encodeOffset,
+    };
     static_assert(std::size(steps) == size_t(adreno::Step::Count));
     size_t bytes[std::size(steps)];
     for (unsigned i = 0; i < std::size(steps); i++)

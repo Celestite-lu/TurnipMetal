@@ -468,8 +468,7 @@ NSUInteger textureBufferBytes(MTLTextureDescriptor *descriptor) { return descrip
 // Codes do not blend, and some lie in a plane of their own: what is drawn to is a copy of the colours, converted both ways.
 - (bool)showColorsOf:(const format::Coded &)coded second:(const SurfacePixels &)second __attribute__((objc_direct)) {
     adreno::Device *gpu = _device->_gpu;
-    const MTLResourceOptions onlyWritten = MTLResourceStorageModeShared | MTLResourceCPUCacheModeWriteCombined;
-    _codedRows = [[AdrenoBuffer alloc] initWithDevice:_device length:sizeof(adreno::CodedRows) options:onlyWritten];
+    _codedRows = [[AdrenoBuffer alloc] initWithDevice:_device length:sizeof(adreno::CodedRows) options:MTLResourceStorageModeShared];
     _source = [[AdrenoBuffer alloc] initWithSurface:_memory];
     _conversionSlot = adreno::reserveTexture(gpu, 1);
     if (!_codedRows || !_source || !_conversionSlot) return false;
@@ -481,6 +480,7 @@ NSUInteger textureBufferBytes(MTLTextureDescriptor *descriptor) { return descrip
         .layout = layoutOf(coded),
         .srgb = coded.srgb,
         .texture = _conversionSlot,
+        .origin = {0, 0},
     };
     memcpy(_codedRows.contents, &rows, sizeof rows);
     if (![self makeCopy]) return false;
@@ -503,17 +503,28 @@ NSUInteger textureBufferBytes(MTLTextureDescriptor *descriptor) { return descrip
     };
 }
 
-- (void)convert:(adreno::Step)step in:(Recording &)recording __attribute__((objc_direct)) {
+- (void)convert:(adreno::Step)step in:(Recording &)recording area:(const VkRect2D *_Nullable)area __attribute__((objc_direct)) {
     AdrenoMemory *rows = _source->_memory;
     const bool decodes = step == adreno::Step::Decode;
+    uint64_t record = _codedRows->_address;
+    if (area && (area->offset.x || area->offset.y)) {
+        // Other command buffers and views of this texture share the original record.
+        adreno::CodedRows local;
+        memcpy(&local, _codedRows.contents, sizeof local);
+        local.origin[0] = uint32_t(area->offset.x);
+        local.origin[1] = uint32_t(area->offset.y);
+        record = recording.upkeep.copy(&local, sizeof local).address;
+        step = adreno::Step::EncodeOffset;
+    }
+    const VkExtent2D size = area ? area->extent : VkExtent2D{uint32_t(_shape.width), uint32_t(_shape.height)};
     recording.hazards.beginScope();
-    recording.step(step, _codedRows->_address, uint32_t(_shape.width), uint32_t(_shape.height), {decodes ? rows : _memory}, decodes ? _memory : rows);
+    recording.step(step, record, size.width, size.height, {decodes ? rows : _memory}, decodes ? _memory : rows);
 }
 
 - (void)refreshIn:(Recording &)recording {
     if (_second) [_second refreshIn:recording];
     if (!_source) return;
-    if (_codedRows) return [self convert:adreno::Step::Decode in:recording];
+    if (_codedRows) return [self convert:adreno::Step::Decode in:recording area:nullptr];
     recording.hazards.beginScope();
     recording.hazards.access(_source->_memory, bit(UnitTransfer), 0);
     recording.hazards.access(_memory, 0, bit(UnitTransfer));
@@ -521,9 +532,10 @@ NSUInteger textureBufferBytes(MTLTextureDescriptor *descriptor) { return descrip
     adreno::copy(recording.commands(), _source->_address + _bufferOffset, _image, self.wholeCopy);
 }
 
-- (void)writeBackIn:(Recording &)recording {
+- (void)writeBackIn:(Recording &)recording renderArea:(const VkRect2D *_Nullable)area {
     if (!_source) return;
-    if (_codedRows) return [self convert:adreno::Step::Encode in:recording];
+    // The render area bounds attachment writes, not writes through a shader's texture slot.
+    if (_codedRows) return [self convert:adreno::Step::Encode in:recording area:_shadersWrite ? nullptr : area];
     recording.hazards.beginScope();
     recording.hazards.access(_memory, bit(UnitTransfer), 0);
     recording.hazards.access(_source->_memory, 0, bit(UnitTransfer));

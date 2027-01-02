@@ -72,7 +72,7 @@ NSUInteger textureBufferBytes(MTLTextureDescriptor *);  // of the buffer that a 
 // adreno::CodedRows. Each encoder that uses it brings it up to date first, unless it replaces all of it, and one that writes it writes it back
 // afterwards, in scopes of their own.
 - (void)refreshIn:(Recording &)recording;
-- (void)writeBackIn:(Recording &)recording;
+- (void)writeBackIn:(Recording &)recording renderArea:(const VkRect2D *_Nullable)area;
 @end
 
 // The copies that an encoder uses, whether it writes them, and whether it needs nothing of what they had before.
@@ -93,9 +93,9 @@ public:
         for (const Use &one : _uses)
             if (!one.replaced) [one.texture refreshIn:recording];
     }
-    void writeBack(Recording &recording) const {
+    void writeBack(Recording &recording, const VkRect2D *_Nullable area = nullptr) const {
         for (const Use &one : _uses)
-            if (one.written) [one.texture writeBackIn:recording];
+            if (one.written) [one.texture writeBackIn:recording renderArea:area];
     }
 
 private:

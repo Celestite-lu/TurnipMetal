@@ -15,6 +15,7 @@ enum class Step : uint8_t {
     Instances,                                         // of an acceleration structure, InstanceRows, a thread for each
     MakeMeshRoom,                                      // of shader::MeshRoom, a whole threadgroup
     MakeMeshletDraws,                                  // of shader::MeshDraw, a whole threadgroup for each draw
+    EncodeOffset,                                      // as Encode, from a nonzero texel origin
     Count
 };
 
@@ -31,6 +32,7 @@ struct CodedRows {
     Layout layout;
     uint32_t srgb;                                     // the codes are of colours encoded with sRGB's curve, see shader::TextureCodes
     uint32_t texture;                                  // its slot, with one level to write
+    uint32_t origin[2];                                // first texel to encode, in both the texture and the surface
 };
 // Rows of words to copy to other rows.
 struct CopiedRows {

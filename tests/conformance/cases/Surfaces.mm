@@ -519,6 +519,49 @@ fragment float4 f(constant float4 &color [[buffer(0)]]) { return color; }
     }
 }
 
+CASE("surface.scissored-extended-range") {
+    // Passes recorded before any runs must keep their own offsets, including on the separate alpha plane.
+    // The one at the origin covers part of the surface: it keeps the unshifted store with a smaller extent.
+    constexpr NSUInteger width = 301, height = 193;
+    const MTLPixelFormat format = MTLPixelFormat(RGB10A8_2P_XR10);
+    IOSurfaceRef made = extendedSurface(width, height);
+    MTLTextureDescriptor *descriptor = textureDescriptor(format, width, height);
+    descriptor.storageMode = MTLStorageModeShared;
+    id<MTLTexture> image = [device newTextureWithDescriptor:descriptor iosurface:made plane:0];
+    require(image, @"no extended surface to draw to");
+    auto state = pipeline(@R"metal(
+vertex float4 v(uint id [[vertex_id]]) { return cover(id); }
+fragment float4 f() { return float4(1, 0, 1, 1); }
+)metal", ^(MTLRenderPipelineDescriptor *d) { d.colorAttachments[0].pixelFormat = format; });
+    const std::array<MTLScissorRect, 5> patches = {{{0, 0, 64, 48}, {77, 49, 37, 5}, {width - 1, height - 1, 1, 1}, {0, 96, 4, 3}, {162, 0, 5, 7}}};
+    submit(^(id<MTLCommandBuffer> commands) {
+        [[commands renderCommandEncoderWithDescriptor:passTo(image)] endEncoding];
+        for (MTLScissorRect area : patches) {
+            MTLRenderPassDescriptor *pass = passTo(image);
+            pass.colorAttachments[0].loadAction = MTLLoadActionLoad;
+            id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
+            [encoder setRenderPipelineState:state];
+            [encoder setScissorRect:area];
+            [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+            [encoder endEncoding];
+        }
+    });
+    {
+        Locked bytes(made);
+        for (size_t y = 0; y < height; y++)
+            for (size_t x = 0; x < width; x++) {
+                bool drawn = false;
+                for (MTLScissorRect area : patches)
+                    drawn |= x >= area.x && x < area.x + area.width && y >= area.y && y < area.y + area.height;
+                const uint32_t rb = drawn ? 894 : 384;   // XR white and black
+                const uint32_t rgb = bytes.at<uint32_t>(x, y) & 0x3fffffff;
+                require(rgb == (rb << 20 | 384u << 10 | rb) && bytes.at<uint8_t>(x, y, 1) == (drawn ? 255 : 0),
+                        @"wrong colour or alpha at %zu, %zu", x, y);
+            }
+    }
+    CFRelease(made);
+}
+
 CASE("surface.drawing-components-in-planes") {
     // The surface of an opaque RenderBox layer: green in one plane, blue and red in the other. The second format blends linear colours.
     constexpr NSUInteger width = 37, height = 6, components = 542, curved = 523;     // which Metal's public header does not name

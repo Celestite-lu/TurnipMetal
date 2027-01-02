@@ -429,7 +429,7 @@ void RenderPass::record(Recording &recording, std::span<PassPart *const> parts) 
             if (part->commandsMatter()) vkCmdExecuteCommands(commands, 1, &part->commands);
         vkCmdEndRendering(commands);
         if (picks(_depth) || picks(_stencil)) resolvePicked(recording);
-        targets.writeBack(recording);
+        targets.writeBack(recording, partial ? &rendering.renderArea : nullptr);
         for (PassPart *part : parts) part->copies.writeBack(recording);
     }
 
